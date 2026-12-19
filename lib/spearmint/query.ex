@@ -1,11 +1,9 @@
+# Copyright (C) 2026 Aaron Schmidlkofer
+
 defmodule Spearmint.Query do
   @moduledoc """
   Selects entities from a world in the style of Core ECS.
-
-  The query returns a `Spearmint.Query.Result`.
   """
-  @enforce_keys [:components, :function]
-  defstruct @enforce_keys
 
   defmodule IntermediateResult do
     @moduledoc """
@@ -14,18 +12,22 @@ defmodule Spearmint.Query do
 
     @type t() :: %__MODULE__{
             domain: MapSet.t(Spearmint.Entity.t()),
-            used_components: [module()],
             target_world: struct()
           }
-    @enforce_keys [:domain, :used_components, :target_world]
+    @enforce_keys [:domain, :target_world]
     defstruct @enforce_keys
   end
 
+  def execute(query_function, world) do
+    %IntermediateResult{
+      domain: Spearmint.World.LiveEntities.get(world),
+      target_world: world
+    }
+    |> query_function.()
+    |> (fn ir -> ir.domain end).()
+  end
+
   @type query_function :: (IntermediateResult.t() -> IntermediateResult.t())
-  @type t :: %__MODULE__{
-    components: MapSet.t(module()),
-    function: query_function()
-  }
 
   defp validate_component!(component, caller_env) do
     expanded_component = Macro.expand(component, caller_env)
@@ -39,14 +41,13 @@ defmodule Spearmint.Query do
     expanded_component
   end
 
-  @spec include(module()) :: t()
   defmacro include(component) do
     expanded_component = validate_component!(component, __CALLER__)
 
     quote do
-      %Spearmint.Query{
-        components: MapSet.new([unquote(component)]),
-        function: fn prev_result ->
+      {
+        [unquote(expanded_component)],
+        fn prev_result ->
           component_map =
             Map.fetch!(prev_result.target_world, unquote(expanded_component))
 
@@ -56,7 +57,6 @@ defmodule Spearmint.Query do
               |> MapSet.filter(fn entity ->
                 Map.has_key?(component_map, entity)
               end),
-            used_components: [unquote(expanded_component) | prev_result.used_components],
             target_world: prev_result.target_world
           }
         end
@@ -64,14 +64,13 @@ defmodule Spearmint.Query do
     end
   end
 
-  @spec exclude(module()) :: t()
   defmacro exclude(component) do
     expanded_component = validate_component!(component, __CALLER__)
 
     quote do
-      %Spearmint.Query{
-        components: MapSet.new([unquote(component)]),
-        function: fn prev_result ->
+      {
+        [unquote(expanded_component)],
+        fn prev_result ->
           component_map =
             Map.fetch!(prev_result.target_world, unquote(expanded_component))
 
@@ -81,7 +80,6 @@ defmodule Spearmint.Query do
               |> MapSet.filter(fn entity ->
                 not Map.has_key?(component_map, entity)
               end),
-            used_components: prev_result.used_components,
             target_world: prev_result.target_world
           }
         end
@@ -89,17 +87,15 @@ defmodule Spearmint.Query do
     end
   end
 
-  @spec anyway(module()) :: t()
   defmacro anyway(component) do
     expanded_component = validate_component!(component, __CALLER__)
 
     quote do
-      %Spearmint.Query{
-        components: MapSet.new([unquote(component)]),
-        function: fn prev_result ->
+      {
+        [unquote(expanded_component)],
+        fn prev_result ->
           %IntermediateResult{
             domain: prev_result.domain,
-            used_components: [unquote(expanded_component) | prev_result.used_components],
             target_world: prev_result.target_world
           }
         end
@@ -107,14 +103,15 @@ defmodule Spearmint.Query do
     end
   end
 
-  @spec compose(t(), t()) :: t()
   defmacro compose(left, right) do
+    {l_components, l_function} = Macro.expand(left, __CALLER__)
+    {r_components, r_function} = Macro.expand(right, __CALLER__)
+    components = (l_components ++ r_components) |> Enum.uniq()
+
     quote do
-      %Spearmint.Query{
-        components: MapSet.union(unquote(left).components, unquote(right).components),
-        function: fn x ->
-          x |> unquote(left).function.() |> unquote(right).function.()
-        end
+      {
+        unquote(components),
+        fn prev_result -> prev_result |> unquote(l_function).() |> unquote(r_function).() end
       }
     end
   end

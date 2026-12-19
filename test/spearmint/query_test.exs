@@ -32,9 +32,79 @@ defmodule Spearmint.QueryTest do
   defp initial_result(target) do
     %IntermediateResult{
       domain: Spearmint.World.LiveEntities.get(target),
-      used_components: [],
       target_world: target
     }
+  end
+
+  describe "execute/2" do
+    test "passes the target world and all live entities to the function and returns its domain" do
+      world = populated_world()
+      matches = MapSet.new(["still", "wind"])
+
+      filter = fn %IntermediateResult{target_world: ^world, domain: domain} = initial ->
+        assert domain == MapSet.new(["moving", "still", "ice", "wind"])
+        %{initial | domain: matches}
+      end
+
+      assert Query.execute(filter, world) == matches
+    end
+
+    test "returns the final domain after all composed filters run" do
+      {_components, filter} =
+        Query.include(Position)
+        |> Query.compose(Query.include(Velocity))
+        |> Query.compose(Query.exclude(Frozen))
+
+      assert Query.execute(filter, populated_world()) == MapSet.new(["moving"])
+    end
+
+    test "returns an empty domain when no live entities match" do
+      {_components, filter} = Query.compose(Query.include(Frozen), Query.exclude(Position))
+      assert Query.execute(filter, populated_world()) == MapSet.new()
+    end
+
+    test "returns an empty domain for an empty world" do
+      world = struct!(Target, %{Position => %{}, Velocity => %{}, Frozen => %{}})
+      {_components, filter} = Query.exclude(Frozen)
+      assert Query.execute(filter, world) == MapSet.new()
+    end
+  end
+
+  describe "macro expansion" do
+    test "each filter exposes independently evaluable component and function expressions" do
+      for expression <- [
+            quote(do: Query.include(Position)),
+            quote(do: Query.exclude(Position)),
+            quote(do: Query.anyway(Position))
+          ] do
+        assert {components_ast, function_ast} = Macro.expand(expression, __ENV__)
+        {components, _} = Code.eval_quoted(components_ast, [], __ENV__)
+        {filter, _} = Code.eval_quoted(function_ast, [], __ENV__)
+
+        assert components == [Position]
+        assert is_function(filter, 1)
+      end
+    end
+
+    test "compose combines the two expressions when given already expanded tuples" do
+      left = Macro.expand(quote(do: Query.include(Position)), __ENV__)
+      right = Macro.expand(quote(do: Query.exclude(Frozen)), __ENV__)
+      expression = quote(do: Query.compose(unquote(left), unquote(right)))
+
+      assert {components_ast, function_ast} = Macro.expand(expression, __ENV__)
+      {components, _} = Code.eval_quoted(components_ast, [], __ENV__)
+      {filter, _} = Code.eval_quoted(function_ast, [], __ENV__)
+      initial = initial_result(populated_world())
+
+      assert components == [Position, Frozen]
+      assert filter.(initial) == %{initial | domain: MapSet.new(["moving", "still"])}
+    end
+  end
+
+  # Compile each caller expression inside its test so expansion errors stay local.
+  defp evaluate_query(expression) do
+    {query, _} = Code.eval_quoted(expression, [], __ENV__)
+    query
   end
 
   describe "compose/2" do
@@ -43,57 +113,54 @@ defmodule Spearmint.QueryTest do
     end
 
     test "tracks all referenced components, including exclusions" do
-      query =
-        Query.include(Position)
-        |> Query.compose(Query.exclude(Frozen))
-        |> Query.compose(Query.anyway(Velocity))
+      expression =
+        quote do
+          Query.include(Position)
+          |> Query.compose(Query.exclude(Frozen))
+          |> Query.compose(Query.anyway(Velocity))
+        end
 
-      assert %Query{} = query
-      assert query.components == MapSet.new([Position, Frozen, Velocity])
-      assert is_function(query.function, 1)
+      {components, filter} = evaluate_query(expression)
+      assert components == [Position, Frozen, Velocity]
+      assert is_function(filter, 1)
     end
 
     test "deduplicates repeated components in the query" do
-      query = Query.compose(Query.anyway(Frozen), Query.anyway(Frozen))
-      assert query.components == MapSet.new([Frozen])
+      expression = quote(do: Query.compose(Query.anyway(Frozen), Query.anyway(Frozen)))
+      {components, _filter} = evaluate_query(expression)
+      assert components == [Frozen]
     end
 
     test "including and excluding the same component leaves no matches", %{initial: initial} do
-      query = Query.compose(Query.include(Position), Query.exclude(Position))
-
-      assert query.function.(initial) == %{
-               initial
-               | domain: MapSet.new(),
-                 used_components: [Position]
-             }
+      expression = quote(do: Query.compose(Query.include(Position), Query.exclude(Position)))
+      {_components, filter} = evaluate_query(expression)
+      assert filter.(initial) == %{initial | domain: MapSet.new()}
     end
 
-    test "runs filters left to right and records used components in reverse order", %{
+    test "optional components do not restrict matches from include and exclude", %{
       initial: initial
     } do
-      query =
-        Query.include(Position)
-        |> Query.compose(Query.anyway(Velocity))
-        |> Query.compose(Query.exclude(Frozen))
+      expression =
+        quote do
+          Query.include(Position)
+          |> Query.compose(Query.anyway(Velocity))
+          |> Query.compose(Query.exclude(Frozen))
+        end
 
-      assert query.function.(initial) == %{
-               initial
-               | domain: MapSet.new(["moving", "still"]),
-                 used_components: [Velocity, Position]
-             }
+      {_components, filter} = evaluate_query(expression)
+      assert filter.(initial) == %{initial | domain: MapSet.new(["moving", "still"])}
     end
 
     test "required components intersect before frozen entities are removed", %{initial: initial} do
-      query =
-        Query.include(Position)
-        |> Query.compose(Query.include(Velocity))
-        |> Query.compose(Query.exclude(Frozen))
+      expression =
+        quote do
+          Query.include(Position)
+          |> Query.compose(Query.include(Velocity))
+          |> Query.compose(Query.exclude(Frozen))
+        end
 
-      assert query.function.(initial) == %{
-               initial
-               | domain: MapSet.new(["moving"]),
-                 used_components: [Velocity, Position]
-             }
+      {_components, filter} = evaluate_query(expression)
+      assert filter.(initial) == %{initial | domain: MapSet.new(["moving"])}
     end
   end
 
@@ -110,6 +177,18 @@ defmodule Spearmint.QueryTest do
       end
     end
 
+    test "include rejects a runtime variable" do
+      assert_raise ArgumentError, ~r/component struct module.*runtime_component/, fn ->
+        quote(do: Query.include(runtime_component)) |> Macro.expand(__ENV__)
+      end
+    end
+
+    test "exclude rejects a non-module literal" do
+      assert_raise ArgumentError, ~r/component struct module.*42/, fn ->
+        quote(do: Query.exclude(42)) |> Macro.expand(__ENV__)
+      end
+    end
+
     test "anyway rejects a runtime variable" do
       assert_raise ArgumentError, ~r/component struct module.*runtime_component/, fn ->
         quote(do: Query.anyway(runtime_component)) |> Macro.expand(__ENV__)
@@ -121,6 +200,12 @@ defmodule Spearmint.QueryTest do
         quote(do: Query.anyway(42)) |> Macro.expand(__ENV__)
       end
     end
+
+    test "anyway rejects a module without a struct" do
+      assert_raise ArgumentError, ~r/Enum/, fn ->
+        quote(do: Query.anyway(Enum)) |> Macro.expand(__ENV__)
+      end
+    end
   end
 
   describe "individual filters" do
@@ -129,7 +214,6 @@ defmodule Spearmint.QueryTest do
 
       previous = %IntermediateResult{
         domain: MapSet.new(["moving", "still", "ice"]),
-        used_components: [Position],
         target_world: target
       }
 
@@ -140,41 +224,39 @@ defmodule Spearmint.QueryTest do
       initial =
         initial_result(struct!(Target, %{Position => %{}, Velocity => %{}, Frozen => %{}}))
 
-      query = Query.include(Position)
-      assert query.function.(initial) == %{initial | used_components: [Position]}
+      {_components, filter} = Query.include(Position)
+      assert filter.(initial) == initial
     end
 
     test "include keeps only matching entities already in the domain", %{previous: previous} do
-      include = Query.include(Velocity)
-      assert %Query{} = include
+      {components, filter} = Query.include(Velocity)
 
-      assert include.components == MapSet.new([Velocity])
+      assert components == [Velocity]
 
-      assert include.function.(previous) == %{
+      assert filter.(previous) == %{
                previous
-               | domain: MapSet.new(["moving", "ice"]),
-                 used_components: [Velocity, Position]
+               | domain: MapSet.new(["moving", "ice"])
              }
     end
 
-    test "exclude removes matches without adding a used component", %{previous: previous} do
-      exclude = Query.exclude(Frozen)
-      assert %Query{} = exclude
-      assert exclude.components == MapSet.new([Frozen])
-      assert exclude.function.(previous) == %{previous | domain: MapSet.new(["moving", "still"])}
+    test "exclude removes matching entities from the domain", %{previous: previous} do
+      {components, filter} = Query.exclude(Frozen)
+      assert components == [Frozen]
+      assert filter.(previous) == %{previous | domain: MapSet.new(["moving", "still"])}
     end
 
-    test "anyway records a component without changing the domain or world", %{previous: previous} do
-      optional = Query.anyway(Velocity)
-      assert %Query{} = optional
-      assert optional.components == MapSet.new([Velocity])
-      assert optional.function.(previous) == %{previous | used_components: [Velocity, Position]}
+    test "anyway stores the component on the query and preserves the result", %{
+      previous: previous
+    } do
+      {components, filter} = Query.anyway(Velocity)
+      assert components == [Velocity]
+      assert filter.(previous) == previous
     end
 
     test "anyway preserves an empty domain", %{previous: previous} do
       empty = %{previous | domain: MapSet.new()}
-      optional = Query.anyway(Frozen)
-      assert optional.function.(empty) == %{empty | used_components: [Frozen, Position]}
+      {_components, filter} = Query.anyway(Frozen)
+      assert filter.(empty) == empty
     end
   end
 end

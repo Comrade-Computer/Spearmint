@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Aaron Schmidlkofer
+
 defmodule Spearmint.SuperQuery.Phi do
   @moduledoc """
   Represents an empty `Spearmint.SuperQuery` with no components specified in

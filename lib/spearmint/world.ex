@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Aaron Schmidlkofer
+
 defmodule Spearmint.World do
   @moduledoc """
   A `Spearmint.World` struct holds all of the state for a world.

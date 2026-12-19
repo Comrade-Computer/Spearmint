@@ -1,3 +1,5 @@
+# Copyright (C) 2026 Aaron Schmidlkofer
+
 defmodule Spearmint.SuperQuery do
   @moduledoc """
   A SuperQuery works like a cross between a query and a query vector.
