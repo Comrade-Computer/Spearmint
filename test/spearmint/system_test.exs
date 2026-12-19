@@ -1,6 +1,12 @@
 defmodule Spearmint.SystemTest do
   use ExUnit.Case, async: true
 
+  alias Spearmint.Event.Tick
+
+  defmodule Reset do
+    defstruct []
+  end
+
   defmodule Position do
     defstruct [:x]
   end
@@ -28,24 +34,48 @@ defmodule Spearmint.SystemTest do
     %{world: world}
   end
 
-  test "the default system returns the unchanged world", %{world: world} do
+  test "a system with no triggers returns the unchanged world", %{world: world} do
     {:module, system, _, _} =
       defmodule Default do
-        use Spearmint.System
+        use Spearmint.System, triggers: []
       end
 
-    assert system.execute(world) == world
+    assert system.handle_trigger(%Tick{}, world) == world
+  end
+
+  test "each event runs only its own queries and handler", %{world: world} do
+    {:module, system, _, _} =
+      defmodule Dispatch do
+        require Spearmint.Query, as: Query
+        require Spearmint.Mutation, as: Mutation
+
+        use Spearmint.System,
+          triggers: [
+            {Tick,
+             {[Query.include(Frozen)],
+              fn [id], _ ->
+                [[Mutation.target(id), Mutation.detach(Frozen)]]
+              end}},
+            {Reset,
+             {[Query.include(Velocity)],
+              fn [id], _ ->
+                [[Mutation.target(id), Mutation.detach(Velocity)]]
+              end}}
+          ]
+      end
+
+    assert system.handle_trigger(%Tick{}, world) == %{world | Frozen => %{}}
+    assert system.handle_trigger(%Reset{}, world) == %{world | Velocity => %{}}
   end
 
   test "an empty query vector never invokes the callback", %{world: world} do
     {:module, system, _, _} =
       defmodule Empty do
         use Spearmint.System,
-          query_vector: [],
-          function: fn _, _ -> raise "unexpected callback" end
+          triggers: [{Tick, {[], fn _, _ -> raise "unexpected callback" end}}]
       end
 
-    assert system.execute(world) == world
+    assert system.handle_trigger(%Tick{}, world) == world
   end
 
   test "the generated world includes each referenced component once", %{world: world} do
@@ -54,16 +84,18 @@ defmodule Spearmint.SystemTest do
         require Spearmint.Query, as: Query
 
         use Spearmint.System,
-          query_vector: [
-            Query.compose(Query.include(Position), Query.exclude(Frozen)),
-            Query.compose(Query.include(Position), Query.anyway(Velocity))
-          ],
-          function: fn _, _ -> [] end
+          triggers: [
+            {Tick,
+             {[
+                Query.compose(Query.include(Position), Query.exclude(Frozen)),
+                Query.compose(Query.include(Position), Query.anyway(Velocity))
+              ], fn _, _ -> [] end}}
+          ]
       end
 
     micro_world = Module.concat(system, World)
     assert Enum.sort(micro_world.components()) == Enum.sort([Position, Frozen, Velocity])
-    assert system.execute(world) == world
+    assert system.handle_trigger(%Tick{}, world) == world
   end
 
   test "each matching entity gets only its own queried components", %{world: world} do
@@ -74,16 +106,23 @@ defmodule Spearmint.SystemTest do
         import ExUnit.Assertions
 
         use Spearmint.System,
-          query_vector: [Query.compose(Query.include(Position), Query.exclude(Frozen))],
-          function: fn [id], projected ->
-            position = Map.fetch!(Map.fetch!(projected, Position), id)
-            assert Map.from_struct(projected) == %{Position => %{id => position}, Frozen => %{}}
+          triggers: [
+            {Tick,
+             {[Query.compose(Query.include(Position), Query.exclude(Frozen))],
+              fn [id], projected ->
+                position = Map.fetch!(Map.fetch!(projected, Position), id)
 
-            [[Mutation.target(id), Mutation.attach(%Position{x: position.x + 1})]]
-          end
+                assert Map.from_struct(projected) == %{
+                         Position => %{id => position},
+                         Frozen => %{}
+                       }
+
+                [[Mutation.target(id), Mutation.attach(%Position{x: position.x + 1})]]
+              end}}
+          ]
       end
 
-    assert system.execute(world) == %{
+    assert system.handle_trigger(%Tick{}, world) == %{
              world
              | Position => %{
                  "a" => %Position{x: 2},
@@ -100,21 +139,26 @@ defmodule Spearmint.SystemTest do
         require Spearmint.Mutation, as: Mutation
 
         use Spearmint.System,
-          query_vector: [Query.include(Frozen)],
-          function: fn [id], _ ->
-            [
-              [
-                Mutation.target(id),
-                Mutation.attach(%Velocity{}),
-                Mutation.detach(Position),
-                Mutation.attach(%Position{x: 4}),
-                Mutation.detach(Frozen)
-              ]
-            ]
-          end
+          triggers: [
+            {Tick,
+             {[Query.include(Frozen)],
+              fn [id], _ ->
+                [
+                  [
+                    Mutation.target(id),
+                    Mutation.attach(%Velocity{}),
+                    Mutation.detach(Position),
+                    Mutation.attach(%Position{x: 4}),
+                    Mutation.detach(Frozen)
+                  ]
+                ]
+              end}}
+          ]
       end
 
-    assert system.execute(world) == %{
+    assert system.handle_trigger(%Reset{}, world) == world
+
+    assert system.handle_trigger(%Tick{}, world) == %{
              world
              | Frozen => %{},
                Position => Map.put(Map.fetch!(world, Position), "c", %Position{x: 4}),
@@ -129,13 +173,22 @@ defmodule Spearmint.SystemTest do
         require Spearmint.Mutation, as: Mutation
 
         use Spearmint.System,
-          query_vector: [Query.include(Frozen)],
-          function: fn [_id], _ ->
-            [[Mutation.fresh(), Mutation.attach(%Position{x: 5}), Mutation.attach(%Velocity{})]]
-          end
+          triggers: [
+            {Tick,
+             {[Query.include(Frozen)],
+              fn [_id], _ ->
+                [
+                  [
+                    Mutation.fresh(),
+                    Mutation.attach(%Position{x: 5}),
+                    Mutation.attach(%Velocity{})
+                  ]
+                ]
+              end}}
+          ]
       end
 
-    assert system.execute(world) == %{
+    assert system.handle_trigger(%Tick{}, world) == %{
              world
              | Position => Map.put(Map.fetch!(world, Position), "new", %Position{x: 5}),
                Velocity => Map.put(Map.fetch!(world, Velocity), "new", %Velocity{})
@@ -149,18 +202,21 @@ defmodule Spearmint.SystemTest do
         require Spearmint.Mutation, as: Mutation
 
         use Spearmint.System,
-          query_vector: [
-            Query.compose(Query.include(Position), Query.exclude(Frozen)),
-            Query.include(Velocity)
-          ],
-          function: fn [left, right], _ ->
-            pair = left <> ":" <> right
+          triggers: [
+            {Tick,
+             {[
+                Query.compose(Query.include(Position), Query.exclude(Frozen)),
+                Query.include(Velocity)
+              ],
+              fn [left, right], _ ->
+                pair = left <> ":" <> right
 
-            [
-              [Mutation.target(pair), Mutation.attach(%Frozen{})],
-              [Mutation.target(pair), Mutation.attach(%Velocity{})]
-            ]
-          end
+                [
+                  [Mutation.target(pair), Mutation.attach(%Frozen{})],
+                  [Mutation.target(pair), Mutation.attach(%Velocity{})]
+                ]
+              end}}
+          ]
       end
 
     pairs = ["a:a", "a:d", "b:a", "b:d"]
@@ -171,7 +227,7 @@ defmodule Spearmint.SystemTest do
         Velocity => Map.new(["a", "d" | pairs], &{&1, %Velocity{}})
     }
 
-    assert system.execute(world) == expected
+    assert system.handle_trigger(%Tick{}, world) == expected
   end
 
   test "one empty domain prevents all callbacks", %{world: world} do
@@ -180,11 +236,14 @@ defmodule Spearmint.SystemTest do
         require Spearmint.Query, as: Query
 
         use Spearmint.System,
-          query_vector: [Query.include(Position), Query.include(Velocity)],
-          function: fn _, _ -> raise "unexpected callback" end
+          triggers: [
+            {Tick,
+             {[Query.include(Position), Query.include(Velocity)],
+              fn _, _ -> raise "unexpected callback" end}}
+          ]
       end
 
     empty = %{world | Velocity => %{}}
-    assert system.execute(empty) == empty
+    assert system.handle_trigger(%Tick{}, empty) == empty
   end
 end

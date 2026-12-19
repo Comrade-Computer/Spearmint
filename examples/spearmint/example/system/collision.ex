@@ -9,35 +9,40 @@ defmodule Spearmint.Example.System.Collision do
   alias Spearmint.Example.Component
 
   use Spearmint.System,
-    query_vector: [
-      Query.compose(Query.compose(Query.include(Component.Position), Query.include(Component.Velocity)), Query.anyway(Component.Frozen)),
-      Query.compose(Query.include(Component.Position), Query.exclude(Component.Velocity))
-    ],
-    function: fn [mover_entity, stationary_entity],
-                 %{Component.Position => positions, Component.Velocity => velocities} ->
-      position = positions[stationary_entity].x
-      new_velocity = Integer.floor_div(velocities[mover_entity].dx, 2)
-
-      if positions[mover_entity].x == position do
+    triggers: [{
+      Spearmint.Event.Tick,
+      {
         [
-          [
-            Mutation.target(mover_entity),
-            Mutation.detach(Component.Position),
-            Mutation.detach(Component.Velocity),
-            Mutation.detach(Component.Frozen)
-          ],
-          [
-            Mutation.target(stationary_entity),
-            Mutation.attach(%Component.Velocity{dx: new_velocity})
-          ],
-          [
-            Mutation.fresh(),
-            Mutation.attach(%Component.Position{x: position}),
-            Mutation.attach(%Component.Velocity{dx: new_velocity * -1})
-          ],
-        ]
-      else
-        []
-      end
-    end
+          Query.compose(Query.compose(Query.include(Component.Position), Query.include(Component.Velocity)), Query.anyway(Component.Frozen)),
+          Query.compose(Query.include(Component.Position), Query.exclude(Component.Velocity))
+        ],
+        fn [mover_entity, stationary_entity],
+            %{Component.Position => positions, Component.Velocity => velocities} ->
+              position = positions[stationary_entity].x
+              new_velocity = Integer.floor_div(velocities[mover_entity].dx, 2)
+
+            if positions[mover_entity].x == position do
+              [
+                [
+                  Mutation.target(mover_entity),
+                  Mutation.detach(Component.Position),
+                  Mutation.detach(Component.Velocity),
+                  Mutation.detach(Component.Frozen)
+                ],
+                [
+                  Mutation.target(stationary_entity),
+                  Mutation.attach(%Component.Velocity{dx: new_velocity})
+                ],
+                [
+                  Mutation.fresh(),
+                  Mutation.attach(%Component.Position{x: position}),
+                  Mutation.attach(%Component.Velocity{dx: new_velocity * -1})
+                ],
+              ]
+            else
+              []
+            end
+          end
+      }
+    }]
 end

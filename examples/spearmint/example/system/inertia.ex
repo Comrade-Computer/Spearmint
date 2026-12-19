@@ -9,18 +9,25 @@ defmodule Spearmint.Example.System.Inertia do
   alias Spearmint.Example.Component
 
   use Spearmint.System,
-    query_vector: [
-      Query.compose(Query.include(Component.Position), Query.include(Component.Velocity))
-    ],
-    function: fn [target_entity],
-                 %{Component.Position => positions, Component.Velocity => velocities} ->
-      [
-        [
-          Mutation.target(target_entity),
-          Mutation.attach(%Component.Position{
-            x: positions[target_entity].x + velocities[target_entity].dx
-          })
-        ]
-      ]
-    end
+    triggers: [
+      {
+        Spearmint.Event.Tick,
+        {
+          [
+            Query.compose(Query.compose(Query.include(Component.Position), Query.include(Component.Velocity)), Query.exclude(Component.Frozen))
+          ],
+          fn [target_entity],
+              %{Component.Position => positions, Component.Velocity => velocities} ->
+            [
+              [
+                Mutation.target(target_entity),
+                Mutation.attach(%Component.Position{
+                  x: positions[target_entity].x + velocities[target_entity].dx
+                })
+              ]
+            ]
+          end
+        }
+      }
+    ]
 end

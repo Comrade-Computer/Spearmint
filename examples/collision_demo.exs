@@ -4,6 +4,7 @@ ExUnit.start()
 defmodule Spearmint.Example.CollisionDemoTest do
   use ExUnit.Case
 
+  alias Spearmint.Event.Tick
   alias Spearmint.Example.Component.{Frozen, Position, Velocity}
   alias Spearmint.Example.System.{Collision, Inertia}
   alias Spearmint.Example.World
@@ -21,8 +22,9 @@ defmodule Spearmint.Example.CollisionDemoTest do
 
     final =
       Enum.reduce(1..8, initial, fn tick, world ->
-        moved = Inertia.execute(world)
-        next = Collision.execute(moved)
+        event = %Tick{}
+        moved = Inertia.handle_trigger(event, world)
+        next = Collision.handle_trigger(event, moved)
         if moved != next, do: draw(tick, moved, "contact")
         draw(tick, next, if(moved != next, do: "after collision", else: ""))
         next
