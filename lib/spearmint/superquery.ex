@@ -78,32 +78,6 @@ defmodule Spearmint.SuperQuery do
         end
       end
 
-    project_world_ast =
-      if Enum.empty?(all_components) do
-        # Compile time optimization for empty queries.
-        # There's not really a good reason to do this other than to be a base case.
-        quote do
-          defp project_world(var!(_world), var!(_domain_list)) do
-            struct(__MODULE__.World, %{})
-          end
-        end
-      else
-        component_projections =
-          all_components
-          |> Enum.map(fn component ->
-            quote do
-              {unquote(component),
-               var!(world) |> Map.fetch!(unquote(component)) |> Map.take(var!(domain_list))}
-            end
-          end)
-
-        quote do
-          defp project_world(var!(world), var!(domain_list)) do
-            struct(__MODULE__.World, Map.new(unquote(component_projections)))
-          end
-        end
-      end
-
     quote do
       defmodule World do
         @moduledoc """
@@ -135,14 +109,13 @@ defmodule Spearmint.SuperQuery do
       end
 
       unquote(calculate_domain_ast)
-      unquote(project_world_ast)
 
       def execute(target_world) do
         domain = calculate_domain(target_world)
 
         %Result{
           domain: domain,
-          world: project_world(target_world, domain |> MapSet.to_list())
+          world: __MODULE__.World.project(target_world, domain |> MapSet.to_list())
         }
       end
     end

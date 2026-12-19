@@ -2,6 +2,7 @@ defmodule Spearmint.Mutation do
   @moduledoc """
   Builds functions that update one entity's components in a world.
   """
+  @type t(component) :: (Spearmint.World.t(component) -> Spearmint.World.t(component))
 
   defmacro fresh do
     quote do

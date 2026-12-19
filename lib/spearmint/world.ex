@@ -2,6 +2,12 @@ defmodule Spearmint.World do
   @moduledoc """
   A `Spearmint.World` struct holds all of the state for a world.
   """
+  @type t(component) :: %{
+          required(component) => %{
+            optional(Spearmint.Entity.t()) => %{required(:__struct__) => component}
+          },
+          optional(atom()) => term()
+        }
 
   defprotocol LiveEntities do
     @moduledoc """
@@ -54,6 +60,36 @@ defmodule Spearmint.World do
         {mod, value_ast}
       end
 
+    access_component_ast = fn component ->
+      {{:., [], [{:world, [if_undefined: :raise], nil}, component]}, [no_parens: true], []}
+    end
+
+    project_ast =
+      if Enum.empty?(components) do
+        # Compile time optimization for empty queries.
+        # There's not really a good reason to do this other than to be a base case.
+        quote do
+          def project(var!(_world), var!(_domain_list)) do
+            %__MODULE__{}
+          end
+        end
+      else
+        component_projections =
+          components
+          |> Enum.map(fn component ->
+            quote do
+              {unquote(component),
+               unquote(access_component_ast.(component)) |> Map.take(var!(domain_list))}
+            end
+          end)
+
+        quote do
+          def project(var!(world), var!(domain_list)) do
+            struct(__MODULE__, Map.new(unquote(component_projections)))
+          end
+        end
+      end
+
     quote do
       @type t :: %__MODULE__{
               unquote_splicing(entries)
@@ -63,6 +99,8 @@ defmodule Spearmint.World do
       defstruct @enforce_keys ++ []
 
       def components, do: unquote(components)
+
+      unquote(project_ast)
 
       defimpl Spearmint.World.LiveEntities, for: unquote(__CALLER__.module) do
         def get(%unquote(__CALLER__.module){} = state) do

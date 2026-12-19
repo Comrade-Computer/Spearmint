@@ -4,22 +4,8 @@ defmodule Spearmint.Query do
 
   The query returns a `Spearmint.Query.Result`.
   """
-
-  defmodule Result do
-    @moduledoc """
-    Holds the two sets returned by `Spearmint.Query.apply/2`.
-
-    `domain` contains all entity IDs matched by the query.
-    `used_components` contains the component modules requested through `include/1` or `anyway/1`.
-    """
-
-    @type t() :: %__MODULE__{
-            domain: MapSet.t(Spearmint.Entity.t()),
-            used_components: MapSet.t(module())
-          }
-    @enforce_keys [:domain, :used_components]
-    defstruct @enforce_keys
-  end
+  @enforce_keys [:components, :function]
+  defstruct @enforce_keys
 
   defmodule IntermediateResult do
     @moduledoc """
@@ -35,27 +21,11 @@ defmodule Spearmint.Query do
     defstruct @enforce_keys
   end
 
-  defmacro apply(target_world, [_first | _rest] = query_list) do
-    quote do
-      target_world = unquote(target_world)
-
-      result =
-        Enum.reduce(
-          unquote(query_list),
-          %Spearmint.Query.IntermediateResult{
-            domain: Spearmint.World.LiveEntities.get(target_world),
-            used_components: [],
-            target_world: target_world
-          },
-          fn elem, acc -> elem.(acc) end
-        )
-
-      %Spearmint.Query.Result{
-        domain: result.domain,
-        used_components: MapSet.new(result.used_components)
-      }
-    end
-  end
+  @type query_function :: (IntermediateResult.t() -> IntermediateResult.t())
+  @type t :: %__MODULE__{
+    components: MapSet.t(module()),
+    function: query_function()
+  }
 
   defp validate_component!(component, caller_env) do
     expanded_component = Macro.expand(component, caller_env)
@@ -69,62 +39,83 @@ defmodule Spearmint.Query do
     expanded_component
   end
 
-  @spec include(module()) :: any()
+  @spec include(module()) :: t()
   defmacro include(component) do
     expanded_component = validate_component!(component, __CALLER__)
 
     quote do
-      fn prev_result ->
-        component_map =
-          Map.fetch!(prev_result.target_world, unquote(expanded_component))
+      %Spearmint.Query{
+        components: MapSet.new([unquote(component)]),
+        function: fn prev_result ->
+          component_map =
+            Map.fetch!(prev_result.target_world, unquote(expanded_component))
 
-        %IntermediateResult{
-          domain:
-            prev_result.domain
-            |> MapSet.filter(fn entity ->
-              Map.has_key?(component_map, entity)
-            end),
-          used_components: [unquote(expanded_component) | prev_result.used_components],
-          target_world: prev_result.target_world
-        }
-      end
+          %IntermediateResult{
+            domain:
+              prev_result.domain
+              |> MapSet.filter(fn entity ->
+                Map.has_key?(component_map, entity)
+              end),
+            used_components: [unquote(expanded_component) | prev_result.used_components],
+            target_world: prev_result.target_world
+          }
+        end
+      }
     end
   end
 
-  @spec exclude(module()) :: any()
+  @spec exclude(module()) :: t()
   defmacro exclude(component) do
     expanded_component = validate_component!(component, __CALLER__)
 
     quote do
-      fn prev_result ->
-        component_map =
-          Map.fetch!(prev_result.target_world, unquote(expanded_component))
+      %Spearmint.Query{
+        components: MapSet.new([unquote(component)]),
+        function: fn prev_result ->
+          component_map =
+            Map.fetch!(prev_result.target_world, unquote(expanded_component))
 
-        %IntermediateResult{
-          domain:
-            prev_result.domain
-            |> MapSet.filter(fn entity ->
-              not Map.has_key?(component_map, entity)
-            end),
-          used_components: prev_result.used_components,
-          target_world: prev_result.target_world
-        }
-      end
+          %IntermediateResult{
+            domain:
+              prev_result.domain
+              |> MapSet.filter(fn entity ->
+                not Map.has_key?(component_map, entity)
+              end),
+            used_components: prev_result.used_components,
+            target_world: prev_result.target_world
+          }
+        end
+      }
     end
   end
 
-  @spec anyway(module()) :: any()
+  @spec anyway(module()) :: t()
   defmacro anyway(component) do
     expanded_component = validate_component!(component, __CALLER__)
 
     quote do
-      fn prev_result ->
-        %IntermediateResult{
-          domain: prev_result.domain,
-          used_components: [unquote(expanded_component) | prev_result.used_components],
-          target_world: prev_result.target_world
-        }
-      end
+      %Spearmint.Query{
+        components: MapSet.new([unquote(component)]),
+        function: fn prev_result ->
+          %IntermediateResult{
+            domain: prev_result.domain,
+            used_components: [unquote(expanded_component) | prev_result.used_components],
+            target_world: prev_result.target_world
+          }
+        end
+      }
+    end
+  end
+
+  @spec compose(t(), t()) :: t()
+  defmacro compose(left, right) do
+    quote do
+      %Spearmint.Query{
+        components: MapSet.union(unquote(left).components, unquote(right).components),
+        function: fn x ->
+          x |> unquote(left).function.() |> unquote(right).function.()
+        end
+      }
     end
   end
 end
