@@ -17,107 +17,114 @@ defmodule Spearmint.SuperQuery do
     all_components = (include ++ exclude ++ anyway) |> Enum.uniq()
 
     calculate_domain_ast =
-      cond do
-        Enum.empty?(all_components) ->
-          # Compile time optimization for empty queries.
-          # There's not really a good reason to do this other than to be a base case.
-          quote do
-            defp calculate_domain(var!(_world)) do
-              MapSet.new()
+      if Enum.empty?(all_components) do
+        # Compile time optimization for empty queries.
+        # There's not really a good reason to do this other than to be a base case.
+        quote do
+          defp calculate_domain(var!(_world)) do
+            MapSet.new()
+          end
+        end
+      else
+        component_map_variables =
+          Map.new(all_components, fn component ->
+            {component, Macro.unique_var(:component_map, __MODULE__)}
+          end)
+
+        map_variable_bindings =
+          Enum.map(component_map_variables, fn {component, variable_ast} ->
+            quote do
+              unquote(variable_ast) = Map.fetch!(var!(world), unquote(component))
             end
+          end)
+
+        create_include_filter = fn component ->
+          component_map_variable = Map.fetch!(component_map_variables, component)
+          quote do: Map.has_key?(unquote(component_map_variable), var!(id))
+        end
+
+        create_exclude_filter = fn component ->
+          component_map_variable = Map.fetch!(component_map_variables, component)
+          quote do: not Map.has_key?(unquote(component_map_variable), var!(id))
+        end
+
+        {initial_domain, include_filters} =
+          case include do
+            [] ->
+              # Fallback for when no include are declared
+              domain = quote do: var!(id) <- var!(world) |> Spearmint.World.LiveEntities.get()
+              {domain, []}
+
+            [first | rest] ->
+              first_var = Map.fetch!(component_map_variables, first)
+              domain = quote do: {var!(id), _components} <- unquote(first_var)
+
+              filters = rest |> Enum.map(create_include_filter)
+
+              {domain, filters}
           end
 
-        true ->
-          component_map_variables =
-            Map.new(all_components, fn component ->
-              {component, Macro.unique_var(:component_map, __MODULE__)}
-            end)
+        exclude_filters = exclude |> Enum.map(create_exclude_filter)
 
-          map_variable_bindings =
-            Enum.map(component_map_variables, fn {component, variable_ast} ->
-              quote do
-                unquote(variable_ast) = Map.fetch!(var!(world).components, unquote(component))
-              end
-            end)
+        quote do
+          defp calculate_domain(var!(world)) do
+            unquote_splicing(map_variable_bindings)
 
-          {initial_domain, include_filters} =
-            case include do
-              [] ->
-                # Fallback for when no include are declared
-                domain = quote do: var!(id) <- Spearmint.World.LiveEntities.get(var!(world))
-                {domain, []}
-
-              [first | rest] ->
-                first_var = Map.fetch!(component_map_variables, first)
-                domain = quote do: {var!(id), _} <- unquote(first_var)
-
-                filters =
-                  rest
-                  |> Enum.map(fn component ->
-                    component_map_variable = Map.fetch!(component_map_variables, component)
-                    quote do: Map.has_key?(unquote(component_map_variable), var!(id))
-                  end)
-
-                {domain, filters}
-            end
-
-          exclude_filters =
-            exclude
-            |> Enum.map(fn component ->
-              component_map_variable = Map.fetch!(component_map_variables, component)
-
-              quote do
-                not Map.has_key?(unquote(component_map_variable), var!(id))
-              end
-            end)
-
-          quote do
-            defp calculate_domain(var!(world)) do
-              unquote_splicing(map_variable_bindings)
-
-              for unquote_splicing([initial_domain] ++ include_filters ++ exclude_filters),
-                into: MapSet.new() do
-                var!(id)
-              end
+            for unquote_splicing([initial_domain] ++ include_filters ++ exclude_filters),
+              into: MapSet.new() do
+              var!(id)
             end
           end
+        end
       end
 
     project_world_ast =
-      cond do
-        Enum.empty?(all_components) ->
-          # Compile time optimization for empty queries.
-          # There's not really a good reason to do this other than to be a base case.
-          quote do
-            defp project_world(var!(_world), var!(_domain_list)) do
-              struct(__MODULE__.World, components: %{})
-            end
+      if Enum.empty?(all_components) do
+        # Compile time optimization for empty queries.
+        # There's not really a good reason to do this other than to be a base case.
+        quote do
+          defp project_world(var!(_world), var!(_domain_list)) do
+            struct(__MODULE__.World, %{})
           end
-
-        true ->
-          component_projections =
-            all_components
-            |> Enum.map(fn component ->
-              quote do
-                {unquote(component),
-                 Map.fetch!(var!(world).components, unquote(component))
-                 |> Map.take(var!(domain_list))}
-              end
-            end)
-
-          quote do
-            defp project_world(var!(world), var!(domain_list)) do
-              struct(__MODULE__.World, components: Map.new(unquote(component_projections)))
+        end
+      else
+        component_projections =
+          all_components
+          |> Enum.map(fn component ->
+            quote do
+              {unquote(component),
+               var!(world) |> Map.fetch!(unquote(component)) |> Map.take(var!(domain_list))}
             end
+          end)
+
+        quote do
+          defp project_world(var!(world), var!(domain_list)) do
+            struct(__MODULE__.World, Map.new(unquote(component_projections)))
           end
+        end
       end
 
     quote do
       defmodule World do
+        @moduledoc """
+        Holds the component maps selected by this superquery.
+
+        Each map contains instances only for matching entities. Excluded
+        components have empty maps, and optional components appear only for
+        entities that have them.
+        """
+
         use Spearmint.World, components: unquote(all_components)
       end
 
       defmodule Result do
+        @moduledoc """
+        Holds the result of executing this superquery.
+
+        `domain` is the set of matching entity IDs. `world` contains the
+        queried components for those entities.
+        """
+
         @type t() :: %__MODULE__{
                 domain: MapSet.t(Spearmint.Entity.t()),
                 world: World.t()

@@ -1,5 +1,18 @@
 defmodule Spearmint.Query do
+  @moduledoc """
+  Selects entities from a world in the style of Core ECS.
+
+  The query returns a `Spearmint.Query.Result`.
+  """
+
   defmodule Result do
+    @moduledoc """
+    Holds the two sets returned by `Spearmint.Query.apply/2`.
+
+    `domain` contains all entity IDs matched by the query.
+    `used_components` contains the component modules requested through `include/1` or `anyway/1`.
+    """
+
     @type t() :: %__MODULE__{
             domain: MapSet.t(Spearmint.Entity.t()),
             used_components: MapSet.t(module())
@@ -9,6 +22,10 @@ defmodule Spearmint.Query do
   end
 
   defmodule IntermediateResult do
+    @moduledoc """
+    Carries query state from one filter to the next.
+    """
+
     @type t() :: %__MODULE__{
             domain: MapSet.t(Spearmint.Entity.t()),
             used_components: [module()],
@@ -52,13 +69,14 @@ defmodule Spearmint.Query do
     expanded_component
   end
 
+  @spec include(module()) :: any()
   defmacro include(component) do
     expanded_component = validate_component!(component, __CALLER__)
 
     quote do
       fn prev_result ->
         component_map =
-          Map.fetch!(prev_result.target_world.components, unquote(expanded_component))
+          Map.fetch!(prev_result.target_world, unquote(expanded_component))
 
         %IntermediateResult{
           domain:
@@ -73,13 +91,14 @@ defmodule Spearmint.Query do
     end
   end
 
+  @spec exclude(module()) :: any()
   defmacro exclude(component) do
     expanded_component = validate_component!(component, __CALLER__)
 
     quote do
       fn prev_result ->
         component_map =
-          Map.fetch!(prev_result.target_world.components, unquote(expanded_component))
+          Map.fetch!(prev_result.target_world, unquote(expanded_component))
 
         %IntermediateResult{
           domain:
@@ -94,6 +113,7 @@ defmodule Spearmint.Query do
     end
   end
 
+  @spec anyway(module()) :: any()
   defmacro anyway(component) do
     expanded_component = validate_component!(component, __CALLER__)
 

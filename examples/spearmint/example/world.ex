@@ -1,4 +1,4 @@
 defmodule Spearmint.Example.World do
   alias Spearmint.Example.Component
-  use Spearmint.World, components: [Component.Position, Component.Velocity, Component.Frozen]
+  use Spearmint.World, fresh: &UUID.uuid4/0, components: [Component.Position, Component.Velocity, Component.Frozen]
 end

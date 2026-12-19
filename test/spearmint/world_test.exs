@@ -2,7 +2,8 @@ defmodule Spearmint.WorldTest do
   use ExUnit.Case, async: true
   doctest Spearmint.World
 
-  alias Spearmint.World.{LiveEntities, Phi}
+  alias Spearmint.World.LiveEntities
+  alias Spearmint.World.Phi
 
   defmodule Position do
     defstruct x: 0
@@ -21,27 +22,35 @@ defmodule Spearmint.WorldTest do
     assert Phi.components() == []
   end
 
-  test "constructing a world requires a components key" do
-    assert_raise ArgumentError, ~r/components/, fn -> struct!(TestWorld, []) end
+  test "component modules are fields on the world itself" do
+    assert struct(TestWorld) |> Map.from_struct() |> Map.keys() |> Enum.sort() ==
+             Enum.sort([Position, Frozen])
+
+    assert struct(Phi) |> Map.from_struct() == %{}
+  end
+
+  test "constructing a world requires every declared component map" do
+    assert_raise ArgumentError, ~r/Frozen/, fn -> struct!(TestWorld, %{Position => %{}}) end
+    assert_raise ArgumentError, ~r/Position/, fn -> struct!(TestWorld, %{Frozen => %{}}) end
   end
 
   describe "LiveEntities.get/1" do
     test "Phi has no live entities" do
-      assert LiveEntities.get(%Phi{components: %{}}) == MapSet.new()
+      world = struct!(Phi, [])
+      assert LiveEntities.get(world) == MapSet.new()
     end
 
     test "declared components without instances contribute no entities" do
-      world = %TestWorld{components: %{Position => %{}, Frozen => %{}}}
+      world = struct!(TestWorld, %{Position => %{}, Frozen => %{}})
       assert LiveEntities.get(world) == MapSet.new()
     end
 
     test "includes entities from every component and counts shared entities once" do
-      world = %TestWorld{
-        components: %{
+      world =
+        struct!(TestWorld, %{
           Position => %{"a" => %Position{}, "b" => %Position{}},
           Frozen => %{"b" => %Frozen{}, "c" => %Frozen{}}
-        }
-      }
+        })
 
       assert LiveEntities.get(world) == MapSet.new(["a", "b", "c"])
     end
