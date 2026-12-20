@@ -14,11 +14,15 @@ defmodule Spearmint.Example.System.Collision do
         Spearmint.Event.Tick,
         {
           [
-            Query.compose(
-              Query.compose(Query.include(Component.Position), Query.include(Component.Velocity)),
+            Query.compose([
+              Query.include(Component.Position),
+              Query.include(Component.Velocity),
               Query.anyway(Component.Frozen)
-            ),
-            Query.compose(Query.include(Component.Position), Query.exclude(Component.Velocity))
+            ]),
+            Query.base_compose(
+              Query.include(Component.Position),
+              Query.exclude(Component.Velocity)
+            )
           ],
           fn [mover_entity, stationary_entity],
              %{Component.Position => positions, Component.Velocity => velocities} ->

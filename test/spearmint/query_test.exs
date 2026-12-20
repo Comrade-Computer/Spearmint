@@ -51,15 +51,13 @@ defmodule Spearmint.QueryTest do
 
     test "returns the final domain after all composed filters run" do
       {_components, filter} =
-        Query.include(Position)
-        |> Query.compose(Query.include(Velocity))
-        |> Query.compose(Query.exclude(Frozen))
+        Query.compose([Query.include(Position), Query.include(Velocity), Query.exclude(Frozen)])
 
       assert Query.execute(filter, populated_world()) == MapSet.new(["moving"])
     end
 
     test "returns an empty domain when no live entities match" do
-      {_components, filter} = Query.compose(Query.include(Frozen), Query.exclude(Position))
+      {_components, filter} = Query.compose([Query.include(Frozen), Query.exclude(Position)])
       assert Query.execute(filter, populated_world()) == MapSet.new()
     end
 
@@ -86,10 +84,10 @@ defmodule Spearmint.QueryTest do
       end
     end
 
-    test "compose combines the two expressions when given already expanded tuples" do
+    test "base_compose combines the two expressions when given already expanded tuples" do
       left = Macro.expand(quote(do: Query.include(Position)), __ENV__)
       right = Macro.expand(quote(do: Query.exclude(Frozen)), __ENV__)
-      expression = quote(do: Query.compose(unquote(left), unquote(right)))
+      expression = quote(do: Query.base_compose(unquote(left), unquote(right)))
 
       assert {components_ast, function_ast} = Macro.expand(expression, __ENV__)
       {components, _} = Code.eval_quoted(components_ast, [], __ENV__)
@@ -107,7 +105,40 @@ defmodule Spearmint.QueryTest do
     query
   end
 
-  describe "compose/2" do
+  describe "compose/1" do
+    test "an empty list preserves the incoming result" do
+      initial = initial_result(populated_world())
+      {components, filter} = Query.compose([])
+
+      assert components == []
+      assert filter.(initial) == initial
+    end
+
+    test "a single filter applies to the incoming domain" do
+      initial = %{initial_result(populated_world()) | domain: MapSet.new(["still", "wind"])}
+      {components, filter} = Query.compose([Query.include(Position)])
+
+      assert components == [Position]
+      assert filter.(initial) == %{initial | domain: MapSet.new(["still"])}
+    end
+
+    test "tracks components in first-seen order and applies every filter" do
+      initial = initial_result(populated_world())
+
+      {components, filter} =
+        Query.compose([
+          Query.include(Position),
+          Query.anyway(Frozen),
+          Query.anyway(Velocity),
+          Query.exclude(Frozen)
+        ])
+
+      assert components == [Position, Frozen, Velocity]
+      assert filter.(initial) == %{initial | domain: MapSet.new(["moving", "still"])}
+    end
+  end
+
+  describe "base_compose/2" do
     setup do
       %{initial: initial_result(populated_world())}
     end
@@ -116,8 +147,8 @@ defmodule Spearmint.QueryTest do
       expression =
         quote do
           Query.include(Position)
-          |> Query.compose(Query.exclude(Frozen))
-          |> Query.compose(Query.anyway(Velocity))
+          |> Query.base_compose(Query.exclude(Frozen))
+          |> Query.base_compose(Query.anyway(Velocity))
         end
 
       {components, filter} = evaluate_query(expression)
@@ -126,13 +157,13 @@ defmodule Spearmint.QueryTest do
     end
 
     test "deduplicates repeated components in the query" do
-      expression = quote(do: Query.compose(Query.anyway(Frozen), Query.anyway(Frozen)))
+      expression = quote(do: Query.base_compose(Query.anyway(Frozen), Query.anyway(Frozen)))
       {components, _filter} = evaluate_query(expression)
       assert components == [Frozen]
     end
 
     test "including and excluding the same component leaves no matches", %{initial: initial} do
-      expression = quote(do: Query.compose(Query.include(Position), Query.exclude(Position)))
+      expression = quote(do: Query.base_compose(Query.include(Position), Query.exclude(Position)))
       {_components, filter} = evaluate_query(expression)
       assert filter.(initial) == %{initial | domain: MapSet.new()}
     end
@@ -143,8 +174,8 @@ defmodule Spearmint.QueryTest do
       expression =
         quote do
           Query.include(Position)
-          |> Query.compose(Query.anyway(Velocity))
-          |> Query.compose(Query.exclude(Frozen))
+          |> Query.base_compose(Query.anyway(Velocity))
+          |> Query.base_compose(Query.exclude(Frozen))
         end
 
       {_components, filter} = evaluate_query(expression)
@@ -155,8 +186,8 @@ defmodule Spearmint.QueryTest do
       expression =
         quote do
           Query.include(Position)
-          |> Query.compose(Query.include(Velocity))
-          |> Query.compose(Query.exclude(Frozen))
+          |> Query.base_compose(Query.include(Velocity))
+          |> Query.base_compose(Query.exclude(Frozen))
         end
 
       {_components, filter} = evaluate_query(expression)

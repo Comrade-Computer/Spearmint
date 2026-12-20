@@ -87,8 +87,8 @@ defmodule Spearmint.SystemTest do
           triggers: [
             {Tick,
              {[
-                Query.compose(Query.include(Position), Query.exclude(Frozen)),
-                Query.compose(Query.include(Position), Query.anyway(Velocity))
+                Query.compose([Query.include(Position), Query.exclude(Frozen)]),
+                Query.base_compose(Query.include(Position), Query.anyway(Velocity))
               ], fn _, _ -> [] end}}
           ]
       end
@@ -108,7 +108,7 @@ defmodule Spearmint.SystemTest do
         use Spearmint.System,
           triggers: [
             {Tick,
-             {[Query.compose(Query.include(Position), Query.exclude(Frozen))],
+             {[Query.compose([Query.include(Position), Query.exclude(Frozen)])],
               fn [id], projected ->
                 position = Map.fetch!(Map.fetch!(projected, Position), id)
 
@@ -205,7 +205,7 @@ defmodule Spearmint.SystemTest do
           triggers: [
             {Tick,
              {[
-                Query.compose(Query.include(Position), Query.exclude(Frozen)),
+                Query.compose([Query.include(Position), Query.exclude(Frozen)]),
                 Query.include(Velocity)
               ],
               fn [left, right], _ ->

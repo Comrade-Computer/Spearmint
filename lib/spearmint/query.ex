@@ -103,7 +103,22 @@ defmodule Spearmint.Query do
     end
   end
 
-  defmacro compose(left, right) do
+  defmacro compose(queries) do
+    expanded_list = Enum.map(queries, fn query -> Macro.expand(query, __CALLER__) end)
+    components = Enum.flat_map(expanded_list, fn query -> elem(query, 0) end) |> Enum.uniq()
+    functions = Enum.map(expanded_list, fn query -> elem(query, 1) end)
+
+    quote do
+      {
+        unquote(components),
+        fn prev_result ->
+          Enum.reduce(unquote(functions), prev_result, fn function, acc -> function.(acc) end)
+        end
+      }
+    end
+  end
+
+  defmacro base_compose(left, right) do
     {l_components, l_function} = Macro.expand(left, __CALLER__)
     {r_components, r_function} = Macro.expand(right, __CALLER__)
     components = (l_components ++ r_components) |> Enum.uniq()
