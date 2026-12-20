@@ -1,50 +1,49 @@
-# Run with mix run examples/collision_demo.exs (examples compile in the dev environment).
-ExUnit.start()
-
-defmodule Spearmint.Example.CollisionDemoTest do
-  use ExUnit.Case
+defmodule Spearmint.Example.CollisionDemo do
+  @moduledoc false
 
   alias Spearmint.Event.Tick
   alias Spearmint.Example.Component.{Frozen, Position, Velocity}
   alias Spearmint.Example.{Simulation, World}
 
-  test "the stationary entity moves right and the new entity moves left after collision" do
+  def frames do
     initial = %World{
       Position => %{"A" => %Position{x: 0}, "B" => %Position{x: 8}},
       Velocity => %{"A" => %Velocity{dx: 2}},
       Frozen => %{}
     }
 
+    [
+      initial
+      | Enum.scan(1..8, initial, fn _, world -> Simulation.handle_trigger(%Tick{}, world) end)
+    ]
+  end
+
+  def show do
+    [initial | rest] = frames()
     IO.puts("\nA = mover   B = initially stationary   C = new entity")
     IO.puts("Tick   Position (one cell per unit)              Velocity")
     draw(0, initial)
 
-    final =
-      Enum.reduce(1..8, initial, fn tick, world ->
-        next = Simulation.handle_trigger(%Tick{}, world)
-        positions = Map.fetch!(next, Position)
+    rest
+    |> Enum.with_index(1)
+    |> Enum.reduce(initial, fn {next, tick}, world ->
+      positions = Map.fetch!(next, Position)
 
-        event =
-          cond do
-            positions["A"] == positions["B"] ->
-              "contact"
+      event =
+        cond do
+          positions["A"] == positions["B"] ->
+            "contact"
 
-            Map.has_key?(Map.fetch!(world, Position), "A") and not Map.has_key?(positions, "A") ->
-              "after collision"
+          Map.has_key?(Map.fetch!(world, Position), "A") and not Map.has_key?(positions, "A") ->
+            "after collision"
 
-            true ->
-              ""
-          end
+          true ->
+            ""
+        end
 
-        draw(tick, next, event)
-        next
-      end)
-
-    assert [new_id] = Map.keys(Map.fetch!(final, Position)) -- ["B"]
-    refute new_id == "A"
-
-    assert Map.fetch!(final, Position) == %{"B" => %Position{x: 12}, new_id => %Position{x: 4}}
-    assert Map.fetch!(final, Velocity) == %{"B" => %Velocity{dx: 1}, new_id => %Velocity{dx: -1}}
+      draw(tick, next, event)
+      next
+    end)
   end
 
   defp draw(tick, world, event \\ "") do

@@ -11,6 +11,7 @@ defmodule Spearmint.MixProject do
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
+      aliases: ["spearmint.demos.collision": "run -e Spearmint.Example.CollisionDemo.show()"],
       test_coverage: [tool: ExCoveralls],
       dialyzer: [
         # Mapset opaqueness issue presents in server.ex
@@ -27,7 +28,7 @@ defmodule Spearmint.MixProject do
 
   defp elixirc_paths(env) do
     case env do
-      :dev -> ["lib", "examples"]
+      :test -> ["lib", "test/examples"]
       _ -> ["lib"]
     end
   end
@@ -35,6 +36,7 @@ defmodule Spearmint.MixProject do
   def cli do
     [
       preferred_envs: [
+        "spearmint.demos.collision": :test,
         "coveralls.detail": :test,
         "coveralls.html": :test,
         "coveralls.json": :test,
