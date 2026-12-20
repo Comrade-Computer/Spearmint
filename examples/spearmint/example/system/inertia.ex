@@ -14,10 +14,13 @@ defmodule Spearmint.Example.System.Inertia do
         Spearmint.Event.Tick,
         {
           [
-            Query.compose(Query.compose(Query.include(Component.Position), Query.include(Component.Velocity)), Query.exclude(Component.Frozen))
+            Query.compose(
+              Query.compose(Query.include(Component.Position), Query.include(Component.Velocity)),
+              Query.exclude(Component.Frozen)
+            )
           ],
           fn [target_entity],
-              %{Component.Position => positions, Component.Velocity => velocities} ->
+             %{Component.Position => positions, Component.Velocity => velocities} ->
             [
               [
                 Mutation.target(target_entity),

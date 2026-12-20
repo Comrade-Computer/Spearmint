@@ -61,6 +61,9 @@ defmodule Spearmint.System do
       def handle_trigger(_event, target_world) do
         target_world
       end
+
+      def components, do: unquote(components)
+      def triggers, do: unquote(triggers)
     end
   end
 end
