@@ -6,8 +6,7 @@ defmodule Spearmint.Example.CollisionDemoTest do
 
   alias Spearmint.Event.Tick
   alias Spearmint.Example.Component.{Frozen, Position, Velocity}
-  alias Spearmint.Example.System.{Collision, Inertia}
-  alias Spearmint.Example.World
+  alias Spearmint.Example.{Simulation, World}
 
   test "the stationary entity moves right and the new entity moves left after collision" do
     initial = %World{
@@ -22,11 +21,22 @@ defmodule Spearmint.Example.CollisionDemoTest do
 
     final =
       Enum.reduce(1..8, initial, fn tick, world ->
-        event = %Tick{}
-        moved = Inertia.handle_trigger(event, world)
-        next = Collision.handle_trigger(event, moved)
-        if moved != next, do: draw(tick, moved, "contact")
-        draw(tick, next, if(moved != next, do: "after collision", else: ""))
+        next = Simulation.handle_trigger(%Tick{}, world)
+        positions = Map.fetch!(next, Position)
+
+        event =
+          cond do
+            positions["A"] == positions["B"] ->
+              "contact"
+
+            Map.has_key?(Map.fetch!(world, Position), "A") and not Map.has_key?(positions, "A") ->
+              "after collision"
+
+            true ->
+              ""
+          end
+
+        draw(tick, next, event)
         next
       end)
 

@@ -37,6 +37,12 @@ defmodule Spearmint.SystemTest do
     use Spearmint.World, components: [Position, Velocity, Frozen], fresh: fn -> "new" end
   end
 
+  defp apply_mutations(world, mutations) do
+    Enum.reduce(mutations, world, fn mutation, acc ->
+      Spearmint.Mutation.apply(acc, mutation)
+    end)
+  end
+
   setup do
     world =
       struct!(Target, %{
@@ -48,13 +54,13 @@ defmodule Spearmint.SystemTest do
     %{world: world}
   end
 
-  test "a system with no triggers returns the unchanged world", %{world: world} do
+  test "a system with no triggers reports an empty trigger list" do
     {:module, system, _, _} =
       defmodule Default do
         use Spearmint.System, triggers: []
       end
 
-    assert system.handle_trigger(%Tick{}, world) == world
+    assert system.triggers() == []
   end
 
   test "each event runs only its own queries and handler", %{world: world} do
@@ -78,8 +84,12 @@ defmodule Spearmint.SystemTest do
           ]
       end
 
-    assert system.handle_trigger(%Tick{}, world) == %{world | Frozen => %{}}
-    assert system.handle_trigger(%Reset{}, world) == %{world | Velocity => %{}}
+    assert [tick] = system.handle_trigger(%Tick{}, world)
+    assert Spearmint.Mutation.apply(world, tick) == %{world | Frozen => %{}}
+
+    reset = system.handle_trigger(%Reset{}, world)
+    assert length(reset) == 2
+    assert apply_mutations(world, reset) == %{world | Velocity => %{}}
   end
 
   test "a shared query vector macro works with a private handler", %{world: world} do
@@ -100,7 +110,8 @@ defmodule Spearmint.SystemTest do
     world = %{world | Velocity => velocities}
     assert Enum.sort(system.components()) == Enum.sort([Position, Velocity, Frozen])
     expected = %{world | Velocity => Map.delete(velocities, "a")}
-    assert system.handle_trigger(%Tick{}, world) == expected
+    assert [mutation] = system.handle_trigger(%Tick{}, world)
+    assert Spearmint.Mutation.apply(world, mutation) == expected
   end
 
   test "an empty query vector never invokes the callback", %{world: world} do
@@ -110,7 +121,7 @@ defmodule Spearmint.SystemTest do
           triggers: [{Tick, {[], fn _, _ -> raise "unexpected callback" end}}]
       end
 
-    assert system.handle_trigger(%Tick{}, world) == world
+    assert system.handle_trigger(%Tick{}, world) == []
   end
 
   test "the generated world includes each referenced component once", %{world: world} do
@@ -130,7 +141,7 @@ defmodule Spearmint.SystemTest do
 
     micro_world = Module.concat(system, World)
     assert Enum.sort(micro_world.components()) == Enum.sort([Position, Frozen, Velocity])
-    assert system.handle_trigger(%Tick{}, world) == world
+    assert system.handle_trigger(%Tick{}, world) == []
   end
 
   test "each matching entity gets only its own queried components", %{world: world} do
@@ -157,7 +168,10 @@ defmodule Spearmint.SystemTest do
           ]
       end
 
-    assert system.handle_trigger(%Tick{}, world) == %{
+    mutations = system.handle_trigger(%Tick{}, world)
+    assert length(mutations) == 2
+
+    assert apply_mutations(world, mutations) == %{
              world
              | Position => %{
                  "a" => %Position{x: 2},
@@ -167,7 +181,7 @@ defmodule Spearmint.SystemTest do
            }
   end
 
-  test "applies each mutation in order to the same target", %{world: world} do
+  test "returns ordered mutations for the same target", %{world: world} do
     {:module, system, _, _} =
       defmodule Thaw do
         require Spearmint.Query, as: Query
@@ -191,9 +205,9 @@ defmodule Spearmint.SystemTest do
           ]
       end
 
-    assert system.handle_trigger(%Reset{}, world) == world
+    assert [mutation] = system.handle_trigger(%Tick{}, world)
 
-    assert system.handle_trigger(%Tick{}, world) == %{
+    assert Spearmint.Mutation.apply(world, mutation) == %{
              world
              | Frozen => %{},
                Position => Map.put(Map.fetch!(world, Position), "c", %Position{x: 4}),
@@ -223,14 +237,16 @@ defmodule Spearmint.SystemTest do
           ]
       end
 
-    assert system.handle_trigger(%Tick{}, world) == %{
+    assert [mutation] = system.handle_trigger(%Tick{}, world)
+
+    assert Spearmint.Mutation.apply(world, mutation) == %{
              world
              | Position => Map.put(Map.fetch!(world, Position), "new", %Position{x: 5}),
                Velocity => Map.put(Map.fetch!(world, Velocity), "new", %Velocity{})
            }
   end
 
-  test "applies both mutation lists for each ordered combination", %{world: world} do
+  test "returns both mutation lists for each ordered combination", %{world: world} do
     {:module, system, _, _} =
       defmodule Pairs do
         require Spearmint.Query, as: Query
@@ -262,7 +278,9 @@ defmodule Spearmint.SystemTest do
         Velocity => Map.new(["a", "d" | pairs], &{&1, %Velocity{}})
     }
 
-    assert system.handle_trigger(%Tick{}, world) == expected
+    mutations = system.handle_trigger(%Tick{}, world)
+    assert length(mutations) == 8
+    assert apply_mutations(world, mutations) == expected
   end
 
   test "one empty domain prevents all callbacks", %{world: world} do
@@ -279,6 +297,6 @@ defmodule Spearmint.SystemTest do
       end
 
     empty = %{world | Velocity => %{}}
-    assert system.handle_trigger(%Tick{}, empty) == empty
+    assert system.handle_trigger(%Tick{}, empty) == []
   end
 end

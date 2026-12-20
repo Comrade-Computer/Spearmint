@@ -40,9 +40,6 @@ defmodule Spearmint.System do
             |> Enum.flat_map(fn query_result ->
               execute_single_result(query_result, target_world, unquote(handler_function))
             end)
-            |> Enum.reduce(target_world, fn mutation_list, acc ->
-              Spearmint.Mutation.apply(acc, mutation_list)
-            end)
           end
         end
       end)
@@ -58,10 +55,6 @@ defmodule Spearmint.System do
       end
 
       unquote_splicing(trigger_handlers_ast)
-
-      def handle_trigger(_event, target_world) do
-        target_world
-      end
 
       def components, do: unquote(components)
       def triggers, do: unquote(triggers)
