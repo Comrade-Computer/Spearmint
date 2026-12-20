@@ -4,34 +4,33 @@ defmodule Spearmint.Example.System.Inertia do
   require Spearmint.Query
   require Spearmint.Mutation
 
-  alias Spearmint.Query
   alias Spearmint.Mutation
   alias Spearmint.Example.Component
+
+  require Spearmint.Example.Query.Movement
 
   use Spearmint.System,
     triggers: [
       {
         Spearmint.Event.Tick,
         {
-          [
-            Query.compose([
-              Query.include(Component.Position),
-              Query.include(Component.Velocity),
-              Query.exclude(Component.Frozen)
-            ])
-          ],
-          fn [target_entity],
-             %{Component.Position => positions, Component.Velocity => velocities} ->
-            [
-              [
-                Mutation.target(target_entity),
-                Mutation.attach(%Component.Position{
-                  x: positions[target_entity].x + velocities[target_entity].dx
-                })
-              ]
-            ]
-          end
+          Spearmint.Example.Query.Movement.moving(),
+          &handle_tick/2
         }
       }
     ]
+
+  defp handle_tick(
+         [target_entity],
+         %{Component.Position => positions, Component.Velocity => velocities}
+       ) do
+    [
+      [
+        Mutation.target(target_entity),
+        Mutation.attach(%Component.Position{
+          x: positions[target_entity].x + velocities[target_entity].dx
+        })
+      ]
+    ]
+  end
 end

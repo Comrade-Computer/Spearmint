@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Aaron Schmidlkofer
 
 defmodule Spearmint.System do
+  @spec __using__(keyword()) :: any()
   defmacro __using__(opts) do
     triggers_map =
       opts

@@ -19,6 +19,20 @@ defmodule Spearmint.SystemTest do
     defstruct []
   end
 
+  defmodule Vectors do
+    defmacro moving do
+      quote do
+        [
+          Spearmint.Query.compose([
+            Spearmint.Query.include(Position),
+            Spearmint.Query.include(Velocity),
+            Spearmint.Query.exclude(Frozen)
+          ])
+        ]
+      end
+    end
+  end
+
   defmodule Target do
     use Spearmint.World, components: [Position, Velocity, Frozen], fresh: fn -> "new" end
   end
@@ -66,6 +80,27 @@ defmodule Spearmint.SystemTest do
 
     assert system.handle_trigger(%Tick{}, world) == %{world | Frozen => %{}}
     assert system.handle_trigger(%Reset{}, world) == %{world | Velocity => %{}}
+  end
+
+  test "a shared query vector macro works with a private handler", %{world: world} do
+    {:module, system, _, _} =
+      defmodule Movement do
+        require Vectors
+        require Spearmint.Query
+        require Spearmint.Mutation, as: Mutation
+
+        use Spearmint.System, triggers: [{Tick, {Vectors.moving(), &handle_tick/2}}]
+
+        defp handle_tick([id], _world) do
+          [[Mutation.target(id), Mutation.detach(Velocity)]]
+        end
+      end
+
+    velocities = Map.put(Map.fetch!(world, Velocity), "c", %Velocity{})
+    world = %{world | Velocity => velocities}
+    assert Enum.sort(system.components()) == Enum.sort([Position, Velocity, Frozen])
+    expected = %{world | Velocity => Map.delete(velocities, "a")}
+    assert system.handle_trigger(%Tick{}, world) == expected
   end
 
   test "an empty query vector never invokes the callback", %{world: world} do
