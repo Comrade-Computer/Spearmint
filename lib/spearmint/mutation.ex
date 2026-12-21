@@ -4,11 +4,48 @@ defmodule Spearmint.Mutation do
   @moduledoc """
   Builds functions that update one entity's components in a world.
   """
-  @type t(component) :: (Spearmint.World.t(component) -> Spearmint.World.t(component))
+  @enforce_keys [:components, :target_function, :mutation_function]
+  defstruct @enforce_keys
 
-  def apply(world, [target_func | mutations]) do
-    target = target_func.(world)
-    Enum.reduce(mutations, world, fn mutation, acc -> mutation.(target, acc) end)
+  def apply(world, %__MODULE__{
+        components: components,
+        target_function: target_function,
+        mutation_function: mutation_function
+      }) do
+    world_components = MapSet.new(world.__struct__.components())
+
+    Enum.map(components, fn component ->
+      if not MapSet.member?(world_components, component) do
+        raise Spearmint.Exceptions.InvalidMutation,
+          message:
+            "Mutation attempted to mutate #{Kernel.inspect(component)}. Target world has component set: #{Kernel.inspect(world.__struct__.components())}."
+      end
+    end)
+
+    target = target_function.(world)
+    mutation_function.(target, world)
+  end
+
+  defmacro build(target, mutations) do
+    quote do
+      mutation_components =
+        Enum.reduce(unquote(mutations), [], fn mutation, acc -> [elem(mutation, 0) | acc] end)
+        |> Enum.uniq()
+
+      mutation_functions =
+        Enum.reduce(unquote(mutations), [], fn mutation, acc -> [elem(mutation, 1) | acc] end)
+        |> Enum.reverse()
+
+      %Spearmint.Mutation{
+        components: mutation_components,
+        target_function: unquote(target),
+        mutation_function: fn target_entity, target_world ->
+          Enum.reduce(mutation_functions, target_world, fn mutation, acc ->
+            mutation.(target_entity, acc)
+          end)
+        end
+      }
+    end
   end
 
   defmacro fresh do
@@ -28,26 +65,32 @@ defmodule Spearmint.Mutation do
   end
 
   defmacro detach(component_module) do
-    quote do
-      fn entity, target_world ->
-        component_map = Map.fetch!(target_world, unquote(component_module))
+    {
+      component_module,
+      quote do
+        fn entity, target_world ->
+          component_map = Map.fetch!(target_world, unquote(component_module))
 
-        Map.put(target_world, unquote(component_module), Map.delete(component_map, entity))
+          Map.put(target_world, unquote(component_module), Map.delete(component_map, entity))
+        end
       end
-    end
+    }
   end
 
-  defmacro attach(component) do
-    quote do
-      fn entity, target_world ->
-        component_map = Map.fetch!(target_world, unquote(component).__struct__)
+  defmacro attach(component = {:%, _struct_metadata, [component_module, {:%{}, _map_metadata, _fields}]}) do
+    {
+      component_module,
+      quote do
+        fn entity, target_world ->
+          component_map = Map.fetch!(target_world, unquote(component_module))
 
-        Map.put(
-          target_world,
-          unquote(component).__struct__,
-          Map.put(component_map, entity, unquote(component))
-        )
+          Map.put(
+            target_world,
+            unquote(component_module),
+            Map.put(component_map, entity, unquote(component))
+          )
+        end
       end
-    end
+    }
   end
 end

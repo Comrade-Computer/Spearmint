@@ -74,12 +74,12 @@ defmodule Spearmint.SystemTest do
             {Tick,
              {[Query.include(Frozen)],
               fn [id], _ ->
-                [[Mutation.target(id), Mutation.detach(Frozen)]]
+                [Mutation.build(Mutation.target(id), [Mutation.detach(Frozen)])]
               end}},
             {Reset,
              {[Query.include(Velocity)],
               fn [id], _ ->
-                [[Mutation.target(id), Mutation.detach(Velocity)]]
+                [Mutation.build(Mutation.target(id), [Mutation.detach(Velocity)])]
               end}}
           ]
       end
@@ -102,7 +102,7 @@ defmodule Spearmint.SystemTest do
         use Spearmint.System, triggers: [{Tick, {Vectors.moving(), &handle_tick/2}}]
 
         defp handle_tick([id], _world) do
-          [[Mutation.target(id), Mutation.detach(Velocity)]]
+          [Mutation.build(Mutation.target(id), [Mutation.detach(Velocity)])]
         end
       end
 
@@ -163,7 +163,11 @@ defmodule Spearmint.SystemTest do
                          Frozen => %{}
                        }
 
-                [[Mutation.target(id), Mutation.attach(%Position{x: position.x + 1})]]
+                [
+                  Mutation.build(Mutation.target(id), [
+                    Mutation.attach(%Position{x: position.x + 1})
+                  ])
+                ]
               end}}
           ]
       end
@@ -193,13 +197,12 @@ defmodule Spearmint.SystemTest do
              {[Query.include(Frozen)],
               fn [id], _ ->
                 [
-                  [
-                    Mutation.target(id),
+                  Mutation.build(Mutation.target(id), [
                     Mutation.attach(%Velocity{}),
                     Mutation.detach(Position),
                     Mutation.attach(%Position{x: 4}),
                     Mutation.detach(Frozen)
-                  ]
+                  ])
                 ]
               end}}
           ]
@@ -227,11 +230,10 @@ defmodule Spearmint.SystemTest do
              {[Query.include(Frozen)],
               fn [_id], _ ->
                 [
-                  [
-                    Mutation.fresh(),
+                  Mutation.build(Mutation.fresh(), [
                     Mutation.attach(%Position{x: 5}),
                     Mutation.attach(%Velocity{})
-                  ]
+                  ])
                 ]
               end}}
           ]
@@ -246,7 +248,7 @@ defmodule Spearmint.SystemTest do
            }
   end
 
-  test "returns both mutation lists for each ordered combination", %{world: world} do
+  test "returns both mutations for each ordered combination", %{world: world} do
     {:module, system, _, _} =
       defmodule Pairs do
         require Spearmint.Query, as: Query
@@ -263,8 +265,8 @@ defmodule Spearmint.SystemTest do
                 pair = left <> ":" <> right
 
                 [
-                  [Mutation.target(pair), Mutation.attach(%Frozen{})],
-                  [Mutation.target(pair), Mutation.attach(%Velocity{})]
+                  Mutation.build(Mutation.target(pair), [Mutation.attach(%Frozen{})]),
+                  Mutation.build(Mutation.target(pair), [Mutation.attach(%Velocity{})])
                 ]
               end}}
           ]

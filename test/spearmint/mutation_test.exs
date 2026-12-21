@@ -12,6 +12,10 @@ defmodule Spearmint.MutationTest do
     defstruct []
   end
 
+  defmodule Velocity do
+    defstruct []
+  end
+
   defmodule TestWorld do
     use Spearmint.World, components: [Position, Frozen]
   end
@@ -25,16 +29,38 @@ defmodule Spearmint.MutationTest do
     %{world: world}
   end
 
+  defp for_target(operation) do
+    Mutation.build(Mutation.target("target"), [operation])
+  end
+
+  test "apply rejects an unsupported component before selecting a target", %{world: world} do
+    mutation = %Mutation{
+      components: [Position, Velocity],
+      target_function: fn _ -> flunk("unexpected target selection") end,
+      mutation_function: fn _, _ -> flunk("unexpected mutation") end
+    }
+
+    error =
+      assert_raise Spearmint.Exceptions.InvalidMutation, fn ->
+        Mutation.apply(world, mutation)
+      end
+
+    assert error.message =~ inspect(Velocity)
+  end
+
   test "apply uses the selected entity for every mutation and returns the final world", %{
     world: world
   } do
-    mutations = [
-      Mutation.target("target"),
-      Mutation.attach(%Position{x: 2}),
-      Mutation.detach(Frozen)
-    ]
+    mutation =
+      Mutation.build(Mutation.target("target"), [
+        Mutation.attach(%Position{x: 2}),
+        Mutation.detach(Frozen)
+      ])
 
-    assert Mutation.apply(world, mutations) == %{
+    assert %Mutation{components: components} = mutation
+    assert MapSet.new(components) == MapSet.new([Position, Frozen])
+
+    assert Mutation.apply(world, mutation) == %{
              world
              | Position => %{"other" => %Position{x: 1}, "target" => %Position{x: 2}},
                Frozen => %{}
@@ -42,14 +68,14 @@ defmodule Spearmint.MutationTest do
   end
 
   test "attach inserts and replaces only the targeted component", %{world: world} do
-    updated = Mutation.attach(%Position{x: 2}).("target", world)
+    updated = Mutation.apply(world, for_target(Mutation.attach(%Position{x: 2})))
 
     assert updated == %{
              world
              | Position => %{"other" => %Position{x: 1}, "target" => %Position{x: 2}}
            }
 
-    replaced = Mutation.attach(%Position{x: 3}).("target", updated)
+    replaced = Mutation.apply(updated, for_target(Mutation.attach(%Position{x: 3})))
     assert replaced == put_in(updated, [Access.key!(Position), "target"], %Position{x: 3})
   end
 
@@ -61,23 +87,23 @@ defmodule Spearmint.MutationTest do
     end
 
     test "a fresh struct resets omitted fields to their defaults", %{world: world} do
-      updated = Mutation.attach(%Position{x: 9}).("target", world)
+      updated = Mutation.apply(world, for_target(Mutation.attach(%Position{x: 9})))
       assert Map.fetch!(updated, Position)["target"] == %Position{x: 9, y: 0}
     end
 
     test "a struct update preserves fields copied from the existing component", %{
       world: world,
-      position: position
+      position: %Position{} = position
     } do
-      updated = Mutation.attach(%{position | y: -2}).("target", world)
+      updated = Mutation.apply(world, for_target(Mutation.attach(%Position{position | y: -2})))
       assert Map.fetch!(updated, Position)["target"] == %Position{x: 4, y: -2}
     end
 
     test "successive overrides keep only the last state and leave other data intact", %{
       world: world
     } do
-      first = Mutation.attach(%Position{x: 10, y: 20}).("target", world)
-      updated = Mutation.attach(%Position{}).("target", first)
+      first = Mutation.apply(world, for_target(Mutation.attach(%Position{x: 10, y: 20})))
+      updated = Mutation.apply(first, for_target(Mutation.attach(%Position{})))
       assert updated == put_in(world, [Access.key!(Position), "target"], %Position{})
     end
   end
@@ -85,11 +111,12 @@ defmodule Spearmint.MutationTest do
   test "detach removes only the targeted instance and tolerates a missing instance", %{
     world: world
   } do
-    detach = Mutation.detach(Position)
+    detach = Mutation.build(Mutation.target("other"), [Mutation.detach(Position)])
     expected = %{world | Position => %{}}
 
-    assert detach.("other", world) == expected
-    assert detach.("other", expected) == expected
-    assert detach.("target", world) == world
+    assert Mutation.apply(world, detach) == expected
+    assert Mutation.apply(expected, detach) == expected
+    missing = Mutation.build(Mutation.target("target"), [Mutation.detach(Position)])
+    assert Mutation.apply(world, missing) == world
   end
 end

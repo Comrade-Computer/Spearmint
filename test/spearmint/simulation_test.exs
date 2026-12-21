@@ -29,8 +29,8 @@ defmodule Spearmint.SimulationTest do
          {[Query.compose([Query.include(Pending), Query.anyway(Ready)])],
           fn [id], _ ->
             [
-              [Mutation.target(id), Mutation.detach(Pending)],
-              [Mutation.target(id), Mutation.attach(%Ready{})]
+              Mutation.build(Mutation.target(id), [Mutation.detach(Pending)]),
+              Mutation.build(Mutation.target(id), [Mutation.attach(%Ready{})])
             ]
           end}}
       ]
@@ -45,7 +45,12 @@ defmodule Spearmint.SimulationTest do
         {Tick,
          {[Query.compose([Query.include(Ready), Query.anyway(Done)])],
           fn [id], _ ->
-            [[Mutation.target(id), Mutation.detach(Ready), Mutation.attach(%Done{})]]
+            [
+              Mutation.build(Mutation.target(id), [
+                Mutation.detach(Ready),
+                Mutation.attach(%Done{})
+              ])
+            ]
           end}}
       ]
   end
@@ -57,7 +62,8 @@ defmodule Spearmint.SimulationTest do
     use Spearmint.System,
       triggers: [
         {Reset,
-         {[Query.include(Done)], fn [id], _ -> [[Mutation.target(id), Mutation.detach(Done)]] end}}
+         {[Query.include(Done)],
+          fn [id], _ -> [Mutation.build(Mutation.target(id), [Mutation.detach(Done)])] end}}
       ]
   end
 

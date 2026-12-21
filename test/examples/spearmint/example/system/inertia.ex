@@ -25,12 +25,14 @@ defmodule Spearmint.Example.System.Inertia do
          %{Component.Position => positions, Component.Velocity => velocities}
        ) do
     [
-      [
+      Mutation.build(
         Mutation.target(target_entity),
-        Mutation.attach(%Component.Position{
-          x: positions[target_entity].x + velocities[target_entity].dx
-        })
-      ]
+        [
+          Mutation.attach(%Component.Position{
+            x: positions[target_entity].x + velocities[target_entity].dx
+          })
+        ]
+      )
     ]
   end
 end
