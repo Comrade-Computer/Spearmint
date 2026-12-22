@@ -60,7 +60,8 @@ end
 defmodule Spearmint.WorldProjectionTest do
   use ExUnit.Case, async: false
 
-  alias Spearmint.WorldTest.{Frozen, Position}
+  alias Spearmint.WorldTest.Frozen
+  alias Spearmint.WorldTest.Position
 
   test "project/2 warns at compile time when the source world lacks Frozen" do
     # Compile both worlds and the caller together so the checker sees project/2's inferred types.
@@ -87,7 +88,7 @@ defmodule Spearmint.WorldProjectionTest do
     on_exit(fn -> Code.put_compiler_option(:infer_signatures, previous) end)
     Code.put_compiler_option(:infer_signatures, true)
 
-    {_, diagnostics} = Code.with_diagnostics(fn -> Code.compile_quoted(modules) end)
+    {_modules, diagnostics} = Code.with_diagnostics(fn -> Code.compile_quoted(modules) end)
 
     assert Enum.any?(diagnostics, fn diagnostic ->
              diagnostic.severity == :warning and

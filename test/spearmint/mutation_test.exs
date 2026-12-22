@@ -30,18 +30,18 @@ defmodule Spearmint.MutationTest do
   end
 
   defp for_target(operation) do
-    Mutation.build(Mutation.target("target"), [operation])
+    Mutation.target("target") |> Mutation.build([operation])
   end
 
   test "apply rejects an unsupported component before selecting a target", %{world: world} do
     mutation = %Mutation{
       components: [Position, Velocity],
-      target_function: fn _ -> flunk("unexpected target selection") end,
-      mutation_function: fn _, _ -> flunk("unexpected mutation") end
+      target_function: fn _world -> flunk("unexpected target selection") end,
+      mutation_function: fn _id, _world -> flunk("unexpected mutation") end
     }
 
     error =
-      assert_raise Spearmint.Exceptions.InvalidMutation, fn ->
+      assert_raise Spearmint.Exception.InvalidMutationError, fn ->
         Mutation.apply(world, mutation)
       end
 
@@ -52,7 +52,8 @@ defmodule Spearmint.MutationTest do
     world: world
   } do
     mutation =
-      Mutation.build(Mutation.target("target"), [
+      Mutation.target("target")
+      |> Mutation.build([
         Mutation.attach(%Position{x: 2}),
         Mutation.detach(Frozen)
       ])
@@ -111,12 +112,12 @@ defmodule Spearmint.MutationTest do
   test "detach removes only the targeted instance and tolerates a missing instance", %{
     world: world
   } do
-    detach = Mutation.build(Mutation.target("other"), [Mutation.detach(Position)])
+    detach = Mutation.target("other") |> Mutation.build([Mutation.detach(Position)])
     expected = %{world | Position => %{}}
 
     assert Mutation.apply(world, detach) == expected
     assert Mutation.apply(expected, detach) == expected
-    missing = Mutation.build(Mutation.target("target"), [Mutation.detach(Position)])
+    missing = Mutation.target("target") |> Mutation.build([Mutation.detach(Position)])
     assert Mutation.apply(world, missing) == world
   end
 end

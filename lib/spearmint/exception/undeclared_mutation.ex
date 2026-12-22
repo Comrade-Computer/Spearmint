@@ -1,3 +1,3 @@
-defmodule Spearmint.Exceptions.UndeclaredMutation do
+defmodule Spearmint.Exception.UndeclaredMutationError do
   defexception [:message]
 end

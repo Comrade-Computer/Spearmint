@@ -1,3 +1,3 @@
-defmodule Spearmint.Exceptions.UndeclaredEmission do
+defmodule Spearmint.Exception.UndeclaredEmissionError do
   defexception [:message]
 end

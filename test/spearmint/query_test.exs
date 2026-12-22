@@ -3,6 +3,7 @@ defmodule Spearmint.QueryTest do
 
   alias Spearmint.Query
   alias Spearmint.Query.IntermediateResult
+  alias Spearmint.World.LiveEntities
   require Spearmint.Query
 
   defmodule Position do
@@ -31,7 +32,7 @@ defmodule Spearmint.QueryTest do
 
   defp initial_result(target) do
     %IntermediateResult{
-      domain: Spearmint.World.LiveEntities.get(target),
+      domain: LiveEntities.get(target),
       target_world: target
     }
   end
@@ -76,8 +77,8 @@ defmodule Spearmint.QueryTest do
             quote(do: Query.anyway(Position))
           ] do
         assert {components_ast, function_ast} = Macro.expand(expression, __ENV__)
-        {components, _} = Code.eval_quoted(components_ast, [], __ENV__)
-        {filter, _} = Code.eval_quoted(function_ast, [], __ENV__)
+        {components, _bindings} = Code.eval_quoted(components_ast, [], __ENV__)
+        {filter, _bindings} = Code.eval_quoted(function_ast, [], __ENV__)
 
         assert components == [Position]
         assert is_function(filter, 1)
@@ -85,13 +86,13 @@ defmodule Spearmint.QueryTest do
     end
 
     test "base_compose combines the two expressions when given already expanded tuples" do
-      left = Macro.expand(quote(do: Query.include(Position)), __ENV__)
-      right = Macro.expand(quote(do: Query.exclude(Frozen)), __ENV__)
+      left = quote(do: Query.include(Position)) |> Macro.expand(__ENV__)
+      right = quote(do: Query.exclude(Frozen)) |> Macro.expand(__ENV__)
       expression = quote(do: Query.base_compose(unquote(left), unquote(right)))
 
       assert {components_ast, function_ast} = Macro.expand(expression, __ENV__)
-      {components, _} = Code.eval_quoted(components_ast, [], __ENV__)
-      {filter, _} = Code.eval_quoted(function_ast, [], __ENV__)
+      {components, _bindings} = Code.eval_quoted(components_ast, [], __ENV__)
+      {filter, _bindings} = Code.eval_quoted(function_ast, [], __ENV__)
       initial = initial_result(populated_world())
 
       assert components == [Position, Frozen]
@@ -101,7 +102,7 @@ defmodule Spearmint.QueryTest do
 
   # Compile each caller expression inside its test so expansion errors stay local.
   defp evaluate_query(expression) do
-    {query, _} = Code.eval_quoted(expression, [], __ENV__)
+    {query, _bindings} = Code.eval_quoted(expression, [], __ENV__)
     query
   end
 
@@ -157,13 +158,15 @@ defmodule Spearmint.QueryTest do
     end
 
     test "deduplicates repeated components in the query" do
-      expression = quote(do: Query.base_compose(Query.anyway(Frozen), Query.anyway(Frozen)))
+      expression = quote(do: Query.anyway(Frozen) |> Query.base_compose(Query.anyway(Frozen)))
       {components, _filter} = evaluate_query(expression)
       assert components == [Frozen]
     end
 
     test "including and excluding the same component leaves no matches", %{initial: initial} do
-      expression = quote(do: Query.base_compose(Query.include(Position), Query.exclude(Position)))
+      expression =
+        quote(do: Query.include(Position) |> Query.base_compose(Query.exclude(Position)))
+
       {_components, filter} = evaluate_query(expression)
       assert filter.(initial) == %{initial | domain: MapSet.new()}
     end

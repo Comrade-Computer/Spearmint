@@ -25,7 +25,7 @@ defmodule Spearmint.System do
       |> Enum.map(fn {item, _count} -> item end)
 
     if not Enum.empty?(duplicate_triggers) do
-      raise Spearmint.Exception.DuplicateHandler,
+      raise Spearmint.Exception.DuplicateHandlerError,
         message:
           "Duplicate event handlers for #{Kernel.inspect(duplicate_triggers)} declared in #{Kernel.inspect(__CALLER__.module)}"
     end

@@ -1,9 +1,33 @@
+defmodule Spearmint.EventHandlerTest.Vectors do
+  @moduledoc false
+
+  alias Spearmint.EventHandlerTest.Frozen
+  alias Spearmint.EventHandlerTest.Position
+  alias Spearmint.EventHandlerTest.Velocity
+
+  defmacro movable do
+    quote do
+      [
+        Spearmint.Query.compose([
+          Spearmint.Query.include(Position),
+          Spearmint.Query.exclude(Frozen),
+          Spearmint.Query.anyway(Velocity)
+        ])
+      ]
+    end
+  end
+end
+
 defmodule Spearmint.EventHandlerTest do
   use ExUnit.Case, async: true
 
   alias Spearmint.Event.Tick
-  alias Spearmint.Exceptions.UndeclaredEmission
-  alias Spearmint.Exceptions.UndeclaredMutation
+  alias Spearmint.Exception.UndeclaredEmissionError
+  alias Spearmint.Exception.UndeclaredMutationError
+
+  require Spearmint.EventHandlerTest.Vectors, as: Vectors
+  require Spearmint.Mutation, as: Mutation
+  require Spearmint.Query, as: Query
 
   defmodule Reset do
     defstruct []
@@ -33,29 +57,11 @@ defmodule Spearmint.EventHandlerTest do
     use Spearmint.World, components: [Position, Frozen, Velocity]
   end
 
-  defmodule Vectors do
-    defmacro movable do
-      quote do
-        [
-          Spearmint.Query.compose([
-            Spearmint.Query.include(Position),
-            Spearmint.Query.exclude(Frozen),
-            Spearmint.Query.anyway(Velocity)
-          ])
-        ]
-      end
-    end
-  end
-
   defmodule EventOnly do
     use Spearmint.EventHandler, event: Tick
   end
 
   defmodule Advance do
-    require Spearmint.Query
-    require Spearmint.Mutation, as: Mutation
-    require Vectors
-
     use Spearmint.EventHandler,
       event: Tick,
       query_vector: Vectors.movable(),
@@ -66,8 +72,8 @@ defmodule Spearmint.EventHandlerTest do
       %{Position => %{^id => %Position{x: x}}} = projected
 
       mutations = [
-        Mutation.build(Mutation.target(id), [Mutation.attach(%Position{x: x + 1})]),
-        Mutation.build(Mutation.target(id), [Mutation.detach(Velocity)])
+        Mutation.target(id) |> Mutation.build([Mutation.attach(%Position{x: x + 1})]),
+        Mutation.target(id) |> Mutation.build([Mutation.detach(Velocity)])
       ]
 
       {mutations, [%Advanced{id: id}]}
@@ -75,8 +81,6 @@ defmodule Spearmint.EventHandlerTest do
   end
 
   defmodule Pairs do
-    require Spearmint.Query, as: Query
-
     use Spearmint.EventHandler,
       event: Reset,
       query_vector: [
@@ -119,13 +123,11 @@ defmodule Spearmint.EventHandlerTest do
 
   test "a callback can emit multiple declared event types", %{world: world} do
     defmodule MultipleEmissions do
-      require Spearmint.Query, as: Query
-
       use Spearmint.EventHandler,
         event: Tick,
         query_vector: [Query.include(Frozen)],
         emits: [Advanced, Reset],
-        handler_function: fn [id], _ -> {[], [%Advanced{id: id}, %Reset{}]} end
+        handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
     end
 
     assert MultipleEmissions.handle_event(%Tick{}, world) == {[], [%Advanced{id: "c"}, %Reset{}]}
@@ -133,47 +135,42 @@ defmodule Spearmint.EventHandlerTest do
 
   test "omitting emits disallows all emissions", %{world: world} do
     defmodule NoDeclarations do
-      require Spearmint.Query, as: Query
-
       use Spearmint.EventHandler,
         event: Tick,
         query_vector: [Query.include(Frozen)],
-        handler_function: fn _, _ -> {[], [%Reset{}]} end
+        handler_function: fn _ids, _world -> {[], [%Reset{}]} end
     end
 
-    assert_raise UndeclaredEmission, fn -> NoDeclarations.handle_event(%Tick{}, world) end
+    assert_raise UndeclaredEmissionError, fn -> NoDeclarations.handle_event(%Tick{}, world) end
   end
 
   test "an undeclared event after a declared one identifies the event and handler", %{
     world: world
   } do
     defmodule MixedEmissions do
-      require Spearmint.Query, as: Query
-
       use Spearmint.EventHandler,
         event: Tick,
         query_vector: [Query.include(Frozen)],
         emits: [Advanced],
-        handler_function: fn [id], _ -> {[], [%Advanced{id: id}, %Reset{}]} end
+        handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
     end
 
-    error = assert_raise UndeclaredEmission, fn -> MixedEmissions.handle_event(%Tick{}, world) end
+    error =
+      assert_raise UndeclaredEmissionError, fn -> MixedEmissions.handle_event(%Tick{}, world) end
+
     assert error.message =~ inspect(Reset)
     assert error.message =~ inspect(MixedEmissions)
   end
 
   test "a later mutation cannot modify a world component omitted from the query", %{world: world} do
     defmodule UndeclaredDetach do
-      require Spearmint.Mutation, as: Mutation
-      require Spearmint.Query, as: Query
-
       use Spearmint.EventHandler,
         event: Tick,
         query_vector: [Query.include(Frozen)],
-        handler_function: fn [id], _ ->
+        handler_function: fn [id], _world ->
           mutations = [
-            Mutation.build(Mutation.target(id), [Mutation.detach(Frozen)]),
-            Mutation.build(Mutation.target(id), [Mutation.detach(Velocity)])
+            Mutation.target(id) |> Mutation.build([Mutation.detach(Frozen)]),
+            Mutation.target(id) |> Mutation.build([Mutation.detach(Velocity)])
           ]
 
           {mutations, []}
@@ -181,7 +178,9 @@ defmodule Spearmint.EventHandlerTest do
     end
 
     error =
-      assert_raise UndeclaredMutation, fn -> UndeclaredDetach.handle_event(%Tick{}, world) end
+      assert_raise UndeclaredMutationError, fn ->
+        UndeclaredDetach.handle_event(%Tick{}, world)
+      end
 
     assert error.message =~ inspect(Velocity)
     assert error.message =~ inspect(UndeclaredDetach)
@@ -189,15 +188,13 @@ defmodule Spearmint.EventHandlerTest do
 
   test "every component in a single mutation must be declared by the query", %{world: world} do
     defmodule MixedComponents do
-      require Spearmint.Mutation, as: Mutation
-      require Spearmint.Query, as: Query
-
       use Spearmint.EventHandler,
         event: Tick,
         query_vector: [Query.include(Frozen)],
-        handler_function: fn [id], _ ->
+        handler_function: fn [id], _world ->
           mutation =
-            Mutation.build(Mutation.target(id), [
+            Mutation.target(id)
+            |> Mutation.build([
               Mutation.attach(%Velocity{}),
               Mutation.detach(Frozen)
             ])
@@ -206,7 +203,7 @@ defmodule Spearmint.EventHandlerTest do
         end
     end
 
-    assert_raise UndeclaredMutation, fn -> MixedComponents.handle_event(%Tick{}, world) end
+    assert_raise UndeclaredMutationError, fn -> MixedComponents.handle_event(%Tick{}, world) end
   end
 
   test "an event-only handler requires no components and returns no mutations or events", %{
@@ -232,7 +229,7 @@ defmodule Spearmint.EventHandlerTest do
       use Spearmint.EventHandler,
         event: Tick,
         query_vector: [],
-        handler_function: fn _, _ -> raise "unexpected callback" end
+        handler_function: fn _ids, _world -> raise "unexpected callback" end
     end
 
     assert Empty.handle_event(%Tick{}, world) == {[], []}
@@ -240,8 +237,6 @@ defmodule Spearmint.EventHandlerTest do
 
   test "the default callback returns no mutations or events even with matches", %{world: world} do
     defmodule Default do
-      require Spearmint.Query, as: Query
-
       use Spearmint.EventHandler, event: Tick, query_vector: [Query.include(Position)]
     end
 
@@ -282,14 +277,14 @@ defmodule Spearmint.EventHandlerTest do
     assert {[], results} = Pairs.handle_event(%Reset{}, world)
 
     expected = for left <- ["a", "b", "c"], right <- ["b", "c"], do: [left, right]
-    assert Enum.sort(Enum.map(results, & &1.ids)) == expected
+    assert results |> Enum.map(& &1.ids) |> Enum.sort() == expected
 
     for result <- results do
       assert %Pair{ids: ids, projected: projected} = result
 
       assert projected == %Pairs.World{
-               Position => Map.take(Map.fetch!(world, Position), ids),
-               Frozen => Map.take(Map.fetch!(world, Frozen), ids)
+               Position => world |> Map.fetch!(Position) |> Map.take(ids),
+               Frozen => world |> Map.fetch!(Frozen) |> Map.take(ids)
              }
     end
   end

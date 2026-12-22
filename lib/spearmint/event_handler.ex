@@ -44,16 +44,16 @@ defmodule Spearmint.EventHandler do
         mutations
         |> Enum.each(fn %Spearmint.Mutation{components: components} ->
           if not Enum.all?(components, &MapSet.member?(@components, &1)) do
-            raise Spearmint.Exceptions.UndeclaredMutation,
+            raise Spearmint.Exception.UndeclaredMutationError,
                   "Undeclared Mutation on #{Kernel.inspect(components)} by #{Kernel.inspect(__MODULE__)}."
           end
         end)
 
         # Emissions are declared by emits
         emissions
-        |> Enum.map(fn emission ->
+        |> Enum.each(fn emission ->
           if not MapSet.member?(@emits, emission.__struct__) do
-            raise Spearmint.Exceptions.UndeclaredEmission,
+            raise Spearmint.Exception.UndeclaredEmissionError,
               message:
                 "Undeclared emission #{Kernel.inspect(emission.__struct__)} by #{Kernel.inspect(__MODULE__)}."
           end

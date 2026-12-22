@@ -3,6 +3,9 @@ defmodule Spearmint.SimulationTest do
 
   alias Spearmint.Event.Tick
 
+  require Spearmint.Mutation, as: Mutation
+  require Spearmint.Query, as: Query
+
   defmodule Reset do
     defstruct []
   end
@@ -20,16 +23,13 @@ defmodule Spearmint.SimulationTest do
   end
 
   defmodule PrepareTickHandler do
-    require Spearmint.Query, as: Query
-    require Spearmint.Mutation, as: Mutation
-
     use Spearmint.EventHandler,
       event: Tick,
       query_vector: [Query.compose([Query.include(Pending), Query.anyway(Ready)])],
-      handler_function: fn [id], _ ->
+      handler_function: fn [id], _world ->
         {[
-           Mutation.build(Mutation.target(id), [Mutation.detach(Pending)]),
-           Mutation.build(Mutation.target(id), [Mutation.attach(%Ready{})])
+           Mutation.target(id) |> Mutation.build([Mutation.detach(Pending)]),
+           Mutation.target(id) |> Mutation.build([Mutation.attach(%Ready{})])
          ], []}
       end
   end
@@ -39,15 +39,13 @@ defmodule Spearmint.SimulationTest do
   end
 
   defmodule FinishTickHandler do
-    require Spearmint.Query, as: Query
-    require Spearmint.Mutation, as: Mutation
-
     use Spearmint.EventHandler,
       event: Tick,
       query_vector: [Query.compose([Query.include(Ready), Query.anyway(Done)])],
-      handler_function: fn [id], _ ->
+      handler_function: fn [id], _world ->
         {[
-           Mutation.build(Mutation.target(id), [
+           Mutation.target(id)
+           |> Mutation.build([
              Mutation.detach(Ready),
              Mutation.attach(%Done{})
            ])
@@ -60,14 +58,11 @@ defmodule Spearmint.SimulationTest do
   end
 
   defmodule ClearResetHandler do
-    require Spearmint.Query, as: Query
-    require Spearmint.Mutation, as: Mutation
-
     use Spearmint.EventHandler,
       event: Reset,
       query_vector: [Query.include(Done)],
-      handler_function: fn [id], _ ->
-        {[Mutation.build(Mutation.target(id), [Mutation.detach(Done)])], []}
+      handler_function: fn [id], _world ->
+        {[Mutation.target(id) |> Mutation.build([Mutation.detach(Done)])], []}
       end
   end
 

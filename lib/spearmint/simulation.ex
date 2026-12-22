@@ -3,8 +3,7 @@ defmodule Spearmint.Simulation do
     schedule =
       opts
       |> Keyword.get(:schedule, [])
-      |> Enum.map(&Macro.expand(&1, __CALLER__))
-      |> Enum.map(&Code.ensure_compiled!/1)
+      |> Enum.map(fn system -> Macro.expand(system, __CALLER__) |> Code.ensure_compiled!() end)
 
     # Currently, the schedule is simply a list of systems
     # However, when async execution is introduced the schedule will be more mulitfaceted

@@ -14,9 +14,9 @@ defmodule Spearmint.Mutation do
       }) do
     world_components = MapSet.new(world.__struct__.components())
 
-    Enum.map(components, fn component ->
+    Enum.each(components, fn component ->
       if not MapSet.member?(world_components, component) do
-        raise Spearmint.Exceptions.InvalidMutation,
+        raise Spearmint.Exception.InvalidMutationError,
           message:
             "Mutation attempted to mutate #{Kernel.inspect(component)}. Target world has component set: #{Kernel.inspect(world.__struct__.components())}."
       end
