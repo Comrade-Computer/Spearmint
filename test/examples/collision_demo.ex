@@ -18,7 +18,10 @@ defmodule Spearmint.Example.CollisionDemo do
 
     [
       initial
-      | Enum.scan(1..8, initial, fn _tick, world -> Simulation.handle_event(%Tick{}, world) end)
+      | Enum.scan(1..8, initial, fn _tick, world ->
+          {next, _processed_events} = Simulation.handle_event(%Tick{}, world)
+          next
+        end)
     ]
   end
 

@@ -10,6 +10,14 @@ defmodule Spearmint.SimulationTest do
     defstruct []
   end
 
+  defmodule Prepared do
+    defstruct [:id]
+  end
+
+  defmodule Finished do
+    defstruct [:id]
+  end
+
   defmodule Pending do
     defstruct []
   end
@@ -26,22 +34,28 @@ defmodule Spearmint.SimulationTest do
     use Spearmint.EventHandler,
       event: Tick,
       query_vector: [Query.compose([Query.include(Pending), Query.anyway(Ready)])],
+      emits: [Prepared],
       handler_function: fn [id], _world ->
         {[
            Mutation.target(id) |> Mutation.build([Mutation.detach(Pending)]),
            Mutation.target(id) |> Mutation.build([Mutation.attach(%Ready{})])
-         ], []}
+         ], [%Prepared{id: id}]}
       end
   end
 
+  defmodule PreparedHandler do
+    use Spearmint.EventHandler, event: Prepared
+  end
+
   defmodule Prepare do
-    use Spearmint.System, event_handlers: [PrepareTickHandler]
+    use Spearmint.System, event_handlers: [PrepareTickHandler, PreparedHandler]
   end
 
   defmodule FinishTickHandler do
     use Spearmint.EventHandler,
       event: Tick,
       query_vector: [Query.compose([Query.include(Ready), Query.anyway(Done)])],
+      emits: [Finished],
       handler_function: fn [id], _world ->
         {[
            Mutation.target(id)
@@ -49,12 +63,16 @@ defmodule Spearmint.SimulationTest do
              Mutation.detach(Ready),
              Mutation.attach(%Done{})
            ])
-         ], []}
+         ], [%Finished{id: id}]}
       end
   end
 
+  defmodule FinishedHandler do
+    use Spearmint.EventHandler, event: Finished
+  end
+
   defmodule Finish do
-    use Spearmint.System, event_handlers: [FinishTickHandler]
+    use Spearmint.System, event_handlers: [FinishTickHandler, FinishedHandler]
   end
 
   defmodule ClearResetHandler do
@@ -68,6 +86,22 @@ defmodule Spearmint.SimulationTest do
 
   defmodule Clear do
     use Spearmint.System, event_handlers: [ClearResetHandler]
+  end
+
+  defmodule ResetAfterPreparation do
+    use Spearmint.EventHandler,
+      event: Prepared,
+      query_vector: [Query.include(Done)],
+      emits: [Reset],
+      handler_function: fn [_id], _world -> {[], [%Reset{}]} end
+  end
+
+  defmodule Cascade do
+    use Spearmint.System, event_handlers: [ResetAfterPreparation]
+  end
+
+  defmodule CascadingPipeline do
+    use Spearmint.Simulation, schedule: [Prepare, Finish, Cascade, Clear]
   end
 
   defmodule Empty do
@@ -93,7 +127,7 @@ defmodule Spearmint.SimulationTest do
 
   test "a trigger with no matches leaves the world unchanged" do
     world = %Pipeline.World{Pending => %{}, Ready => %{}, Done => %{"a" => %Done{}}}
-    assert Pipeline.handle_event(%Tick{}, world) == world
+    assert Pipeline.handle_event(%Tick{}, world) == {world, [%Tick{}]}
   end
 
   test "reset runs only the system subscribed to reset" do
@@ -103,7 +137,7 @@ defmodule Spearmint.SimulationTest do
       Done => %{"c" => %Done{}}
     }
 
-    assert Pipeline.handle_event(%Reset{}, world) == %{world | Done => %{}}
+    assert Pipeline.handle_event(%Reset{}, world) == {%{world | Done => %{}}, [%Reset{}]}
   end
 
   test "later systems query the updated world and preserve earlier changes" do
@@ -113,11 +147,29 @@ defmodule Spearmint.SimulationTest do
       Done => %{"c" => %Done{}}
     }
 
-    assert Pipeline.handle_event(%Tick{}, world) == %Pipeline.World{
+    assert {next, [%Tick{}, %Prepared{id: "a"} | finished]} =
+             Pipeline.handle_event(%Tick{}, world)
+
+    assert Enum.sort(finished) == [%Finished{id: "a"}, %Finished{id: "b"}]
+
+    assert next == %Pipeline.World{
              Pending => %{},
              Ready => %{},
              Done => %{"a" => %Done{}, "b" => %Done{}, "c" => %Done{}}
            }
+  end
+
+  test "generated events run behind queued events and mutate the world before returning" do
+    world = %CascadingPipeline.World{
+      Pending => %{"a" => %Pending{}},
+      Ready => %{},
+      Done => %{}
+    }
+
+    {final, processed} = CascadingPipeline.handle_event(%Tick{}, world)
+
+    assert processed == [%Tick{}, %Prepared{id: "a"}, %Finished{id: "a"}, %Reset{}]
+    assert final == %{world | Pending => %{}}
   end
 
   test "reversing the schedule leaves newly prepared entities ready until the next tick" do
@@ -127,7 +179,8 @@ defmodule Spearmint.SimulationTest do
       Done => %{}
     }
 
-    next = Reversed.handle_event(%Tick{}, world)
+    assert {next, [%Tick{} | prepared]} = Reversed.handle_event(%Tick{}, world)
+    assert Enum.sort(prepared) == [%Prepared{id: "a"}, %Prepared{id: "b"}]
 
     assert next == %Reversed.World{
              Pending => %{},
@@ -135,7 +188,10 @@ defmodule Spearmint.SimulationTest do
              Done => %{}
            }
 
-    assert Reversed.handle_event(%Tick{}, next) == %Reversed.World{
+    assert {final, [%Tick{} | finished]} = Reversed.handle_event(%Tick{}, next)
+    assert Enum.sort(finished) == [%Finished{id: "a"}, %Finished{id: "b"}]
+
+    assert final == %Reversed.World{
              Pending => %{},
              Ready => %{},
              Done => %{"a" => %Done{}, "b" => %Done{}}
