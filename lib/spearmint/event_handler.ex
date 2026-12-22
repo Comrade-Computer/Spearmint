@@ -40,21 +40,22 @@ defmodule Spearmint.EventHandler do
         micro_world = __MODULE__.World.project(target_world, result_tuple)
         {mutations, emissions} = func.(result_tuple, micro_world)
 
-        # TODO Validate Mutations are valid on micro_world
-        mutations |> Enum.each(fn %Spearmint.Mutation{components: components} ->
+        # Validate Mutations are valid on micro_world
+        mutations
+        |> Enum.each(fn %Spearmint.Mutation{components: components} ->
           if not Enum.all?(components, &MapSet.member?(@components, &1)) do
             raise Spearmint.Exceptions.UndeclaredMutation,
-              "Undeclared Mutation on #{Kernel.inspect components} by #{Kernel.inspect __MODULE__}."
+                  "Undeclared Mutation on #{Kernel.inspect(components)} by #{Kernel.inspect(__MODULE__)}."
           end
         end)
 
-        # Validate Emissions are declared by emits
+        # Emissions are declared by emits
         emissions
         |> Enum.map(fn emission ->
           if not MapSet.member?(@emits, emission.__struct__) do
             raise Spearmint.Exceptions.UndeclaredEmission,
               message:
-                "Undeclared emission #{Kernel.inspect emission.__struct__} by #{Kernel.inspect __MODULE__}."
+                "Undeclared emission #{Kernel.inspect(emission.__struct__)} by #{Kernel.inspect(__MODULE__)}."
           end
         end)
 

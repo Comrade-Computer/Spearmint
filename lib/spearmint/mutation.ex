@@ -77,7 +77,10 @@ defmodule Spearmint.Mutation do
     }
   end
 
-  defmacro attach(component = {:%, _struct_metadata, [component_module, {:%{}, _map_metadata, _fields}]}) do
+  defmacro attach(
+             component =
+               {:%, _struct_metadata, [component_module, {:%{}, _map_metadata, _fields}]}
+           ) do
     {
       component_module,
       quote do

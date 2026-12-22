@@ -1,12 +1,12 @@
 ---
 id: FEATURE-000001
 title: System/EventHandler Split
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-22T06:45:44Z'
-updated_date: '2026-12-22T06:47:57Z'
+updated_date: '2026-12-22T07:56:06Z'
 field_updated_at:
-  status: '2026-12-22T06:45:57.587Z'
+  status: '2026-12-22T07:56:06.163Z'
   content: '2026-12-22T06:47:57.262Z'
 labels: []
 dependencies: []
@@ -17,6 +17,9 @@ workflow_history:
   - at: '2026-12-22T06:45:57Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-22T07:56:06Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description

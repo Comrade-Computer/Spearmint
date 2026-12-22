@@ -1,45 +1,52 @@
 # Copyright (C) 2026 Aaron Schmidlkofer
 
 defmodule Spearmint.System do
-  @spec __using__(keyword()) :: any()
   defmacro __using__(opts) do
-    triggers_map =
+    event_handlers =
       opts
-      |> Keyword.get(:triggers, [])
-      |> Enum.map(fn {trigger, {query_vector, function}} ->
-        {Macro.expand(trigger, __CALLER__),
-         {Macro.expand(query_vector, __CALLER__)
-          |> Enum.map(fn query -> Macro.expand(query, __CALLER__) end),
-          Macro.expand(function, __CALLER__)}}
-      end)
+      |> Keyword.get(:event_handlers, [])
+      |> Enum.map(fn handler -> Macro.expand(handler, __CALLER__) end)
+      |> Enum.map(&Code.ensure_compiled!/1)
+
+    triggers =
+      event_handlers
+      |> Enum.map(fn handler -> handler.event() end)
+
+    event_handlers_by_trigger =
+      event_handlers
+      |> Enum.map(fn handler -> {handler.event(), handler} end)
       |> Map.new()
 
-    triggers = triggers_map |> Map.keys()
+    # Verify no duplicate triggers
+    duplicate_triggers =
+      triggers
+      |> Enum.frequencies()
+      |> Enum.filter(fn {_item, count} -> count > 1 end)
+      |> Enum.map(fn {item, _count} -> item end)
+
+    if not Enum.empty?(duplicate_triggers) do
+      raise Spearmint.Exception.DuplicateHandler,
+        message:
+          "Duplicate event handlers for #{Kernel.inspect(duplicate_triggers)} declared in #{Kernel.inspect(__CALLER__.module)}"
+    end
 
     components =
-      triggers_map
-      |> Enum.map(fn {_trigger, {query_vector, _function}} -> query_vector end)
-      |> Enum.flat_map(fn query_vector ->
-        Enum.flat_map(query_vector, fn query -> elem(query, 0) end)
+      event_handlers
+      |> Enum.flat_map(fn handler -> handler.components() end)
+
+    emissions_map =
+      Map.new(event_handlers, fn handler ->
+        {handler.event(), handler}
       end)
-      |> Enum.map(fn comp -> Macro.expand(comp, __CALLER__) end)
-      |> Enum.uniq()
 
     trigger_handlers_ast =
       triggers
       |> Enum.map(fn trigger ->
-        {query_vector, handler_function} = Map.fetch!(triggers_map, trigger)
-        query_functions = query_vector |> Enum.map(fn {_components, function} -> function end)
+        handler = Map.fetch!(event_handlers_by_trigger, trigger)
 
         quote do
-          def handle_trigger(%unquote(trigger){} = trigger_event, target_world) do
-            Enum.map(unquote(query_functions), fn func ->
-              Spearmint.Query.execute(func, target_world)
-            end)
-            |> Spearmint.Utility.CrossProduct.stream()
-            |> Enum.flat_map(fn query_result ->
-              execute_single_result(query_result, target_world, unquote(handler_function))
-            end)
+          def handle_event(%unquote(trigger){} = trigger_event, target_world) do
+            unquote(handler).handle_event(trigger_event, target_world)
           end
         end
       end)
@@ -49,15 +56,15 @@ defmodule Spearmint.System do
         use Spearmint.World, components: unquote(components)
       end
 
-      defp execute_single_result(result_tuple, target_world, func) do
-        micro_world = __MODULE__.World.project(target_world, result_tuple)
-        func.(result_tuple, micro_world)
-      end
-
       unquote_splicing(trigger_handlers_ast)
 
-      def components, do: unquote(components)
-      def triggers, do: unquote(triggers)
+      @components unquote(components)
+      @emissions_map unquote(Macro.escape(emissions_map))
+      @triggers unquote(triggers)
+
+      def components, do: @components
+      def emissions_map, do: @emissions_map
+      def triggers, do: @triggers
     end
   end
 end

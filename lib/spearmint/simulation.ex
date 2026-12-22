@@ -27,10 +27,10 @@ defmodule Spearmint.Simulation do
         subschedule = schedule |> Enum.filter(fn system -> trigger in system.triggers() end)
 
         quote do
-          def handle_trigger(%unquote(trigger){} = trigger_event, target_world) do
+          def handle_event(%unquote(trigger){} = trigger_event, target_world) do
             unquote(subschedule)
             |> Enum.reduce(target_world, fn system, world ->
-              mutations = system.handle_trigger(trigger_event, world)
+              {mutations, _emissions} = system.handle_event(trigger_event, world)
 
               mutations
               |> Enum.reduce(world, fn mutation, acc ->

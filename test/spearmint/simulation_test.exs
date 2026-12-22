@@ -19,52 +19,60 @@ defmodule Spearmint.SimulationTest do
     defstruct []
   end
 
-  defmodule Prepare do
+  defmodule PrepareTickHandler do
     require Spearmint.Query, as: Query
     require Spearmint.Mutation, as: Mutation
 
-    use Spearmint.System,
-      triggers: [
-        {Tick,
-         {[Query.compose([Query.include(Pending), Query.anyway(Ready)])],
-          fn [id], _ ->
-            [
-              Mutation.build(Mutation.target(id), [Mutation.detach(Pending)]),
-              Mutation.build(Mutation.target(id), [Mutation.attach(%Ready{})])
-            ]
-          end}}
-      ]
+    use Spearmint.EventHandler,
+      event: Tick,
+      query_vector: [Query.compose([Query.include(Pending), Query.anyway(Ready)])],
+      handler_function: fn [id], _ ->
+        {[
+           Mutation.build(Mutation.target(id), [Mutation.detach(Pending)]),
+           Mutation.build(Mutation.target(id), [Mutation.attach(%Ready{})])
+         ], []}
+      end
+  end
+
+  defmodule Prepare do
+    use Spearmint.System, event_handlers: [PrepareTickHandler]
+  end
+
+  defmodule FinishTickHandler do
+    require Spearmint.Query, as: Query
+    require Spearmint.Mutation, as: Mutation
+
+    use Spearmint.EventHandler,
+      event: Tick,
+      query_vector: [Query.compose([Query.include(Ready), Query.anyway(Done)])],
+      handler_function: fn [id], _ ->
+        {[
+           Mutation.build(Mutation.target(id), [
+             Mutation.detach(Ready),
+             Mutation.attach(%Done{})
+           ])
+         ], []}
+      end
   end
 
   defmodule Finish do
+    use Spearmint.System, event_handlers: [FinishTickHandler]
+  end
+
+  defmodule ClearResetHandler do
     require Spearmint.Query, as: Query
     require Spearmint.Mutation, as: Mutation
 
-    use Spearmint.System,
-      triggers: [
-        {Tick,
-         {[Query.compose([Query.include(Ready), Query.anyway(Done)])],
-          fn [id], _ ->
-            [
-              Mutation.build(Mutation.target(id), [
-                Mutation.detach(Ready),
-                Mutation.attach(%Done{})
-              ])
-            ]
-          end}}
-      ]
+    use Spearmint.EventHandler,
+      event: Reset,
+      query_vector: [Query.include(Done)],
+      handler_function: fn [id], _ ->
+        {[Mutation.build(Mutation.target(id), [Mutation.detach(Done)])], []}
+      end
   end
 
   defmodule Clear do
-    require Spearmint.Query, as: Query
-    require Spearmint.Mutation, as: Mutation
-
-    use Spearmint.System,
-      triggers: [
-        {Reset,
-         {[Query.include(Done)],
-          fn [id], _ -> [Mutation.build(Mutation.target(id), [Mutation.detach(Done)])] end}}
-      ]
+    use Spearmint.System, event_handlers: [ClearResetHandler]
   end
 
   defmodule Empty do
@@ -90,7 +98,7 @@ defmodule Spearmint.SimulationTest do
 
   test "a trigger with no matches leaves the world unchanged" do
     world = %Pipeline.World{Pending => %{}, Ready => %{}, Done => %{"a" => %Done{}}}
-    assert Pipeline.handle_trigger(%Tick{}, world) == world
+    assert Pipeline.handle_event(%Tick{}, world) == world
   end
 
   test "reset runs only the system subscribed to reset" do
@@ -100,7 +108,7 @@ defmodule Spearmint.SimulationTest do
       Done => %{"c" => %Done{}}
     }
 
-    assert Pipeline.handle_trigger(%Reset{}, world) == %{world | Done => %{}}
+    assert Pipeline.handle_event(%Reset{}, world) == %{world | Done => %{}}
   end
 
   test "later systems query the updated world and preserve earlier changes" do
@@ -110,7 +118,7 @@ defmodule Spearmint.SimulationTest do
       Done => %{"c" => %Done{}}
     }
 
-    assert Pipeline.handle_trigger(%Tick{}, world) == %Pipeline.World{
+    assert Pipeline.handle_event(%Tick{}, world) == %Pipeline.World{
              Pending => %{},
              Ready => %{},
              Done => %{"a" => %Done{}, "b" => %Done{}, "c" => %Done{}}
@@ -124,7 +132,7 @@ defmodule Spearmint.SimulationTest do
       Done => %{}
     }
 
-    next = Reversed.handle_trigger(%Tick{}, world)
+    next = Reversed.handle_event(%Tick{}, world)
 
     assert next == %Reversed.World{
              Pending => %{},
@@ -132,7 +140,7 @@ defmodule Spearmint.SimulationTest do
              Done => %{}
            }
 
-    assert Reversed.handle_trigger(%Tick{}, next) == %Reversed.World{
+    assert Reversed.handle_event(%Tick{}, next) == %Reversed.World{
              Pending => %{},
              Ready => %{},
              Done => %{"a" => %Done{}, "b" => %Done{}}
