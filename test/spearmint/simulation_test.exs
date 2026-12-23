@@ -1,10 +1,10 @@
 defmodule Spearmint.SimulationTest do
   use ExUnit.Case, async: true
+  use Spearmint.Query
 
   alias Spearmint.Event.Tick
 
   require Spearmint.Mutation, as: Mutation
-  require Spearmint.Query, as: Query
 
   defmodule Reset do
     defstruct []
@@ -33,7 +33,12 @@ defmodule Spearmint.SimulationTest do
   defmodule PrepareTickHandler do
     use Spearmint.EventHandler,
       event: Tick,
-      query_vector: [Query.compose([Query.include(Pending), Query.anyway(Ready)])],
+      query_vector: [
+        query do
+          include(Pending)
+          anyway(Ready)
+        end
+      ],
       emits: [Prepared],
       handler_function: fn [id], _world ->
         {[
@@ -54,7 +59,12 @@ defmodule Spearmint.SimulationTest do
   defmodule FinishTickHandler do
     use Spearmint.EventHandler,
       event: Tick,
-      query_vector: [Query.compose([Query.include(Ready), Query.anyway(Done)])],
+      query_vector: [
+        query do
+          include(Ready)
+          anyway(Done)
+        end
+      ],
       emits: [Finished],
       handler_function: fn [id], _world ->
         {[
@@ -78,7 +88,11 @@ defmodule Spearmint.SimulationTest do
   defmodule ClearResetHandler do
     use Spearmint.EventHandler,
       event: Reset,
-      query_vector: [Query.include(Done)],
+      query_vector: [
+        query do
+          include(Done)
+        end
+      ],
       handler_function: fn [id], _world ->
         {[Mutation.target(id) |> Mutation.build([Mutation.detach(Done)])], []}
       end
@@ -91,7 +105,11 @@ defmodule Spearmint.SimulationTest do
   defmodule ResetAfterPreparation do
     use Spearmint.EventHandler,
       event: Prepared,
-      query_vector: [Query.include(Done)],
+      query_vector: [
+        query do
+          include(Done)
+        end
+      ],
       emits: [Reset],
       handler_function: fn [_id], _world -> {[], [%Reset{}]} end
   end

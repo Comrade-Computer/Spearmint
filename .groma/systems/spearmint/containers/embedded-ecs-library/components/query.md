@@ -11,7 +11,9 @@ groma:
 description: Selects live entity IDs by component presence or absence.
 ---
 
-Spearmint.Query pairs component declarations with filters. Starting from all live IDs, include and exclude narrow the set in sequence. The anyway macro makes a component available to the handler without requiring an entity to have it.
+Calling `use Spearmint.Query` imports `query/1`. Each directive takes one component struct module. At compile time, empty blocks, bare literals, unknown directives and incorrect argument counts raise `ArgumentError`. Event handlers use the distinct components in first-seen order to define their projected world.
+
+At runtime, `Query.execute/2` starts with all live IDs and runs the compiled filter in declaration order. `include` keeps entities with a component and `exclude` keeps those without it. `anyway` declares a component without filtering entities.
 
 ## Relationships
 

@@ -1,23 +1,23 @@
 defmodule Spearmint.Example.System.Collision.TickHandler do
+  use Spearmint.Query
   require Spearmint.Query
   require Spearmint.Mutation
 
-  alias Spearmint.Query
   alias Spearmint.Mutation
   alias Spearmint.Example.Component
 
   use Spearmint.EventHandler,
     event: Spearmint.Event.Tick,
     query_vector: [
-      Query.compose([
-        Query.include(Component.Position),
-        Query.include(Component.Velocity),
-        Query.anyway(Component.Frozen)
-      ]),
-      Query.base_compose(
-        Query.include(Component.Position),
-        Query.exclude(Component.Velocity)
-      )
+      query do
+        include(Component.Position)
+        include(Component.Velocity)
+        anyway(Component.Frozen)
+      end,
+      query do
+        include(Component.Position)
+        exclude(Component.Velocity)
+      end
     ],
     handler_function: fn [mover_entity, stationary_entity],
                          %{Component.Position => positions, Component.Velocity => velocities} ->

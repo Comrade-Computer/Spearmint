@@ -1,18 +1,29 @@
 defmodule Spearmint.EventHandlerTest.Vectors do
   @moduledoc false
+  use Spearmint.Query
 
   alias Spearmint.EventHandlerTest.Frozen
   alias Spearmint.EventHandlerTest.Position
   alias Spearmint.EventHandlerTest.Velocity
 
+  defmacro frozen do
+    quote do
+      [
+        query do
+          include(Frozen)
+        end
+      ]
+    end
+  end
+
   defmacro movable do
     quote do
       [
-        Spearmint.Query.compose([
-          Spearmint.Query.include(Position),
-          Spearmint.Query.exclude(Frozen),
-          Spearmint.Query.anyway(Velocity)
-        ])
+        query do
+          include(Position)
+          exclude(Frozen)
+          anyway(Velocity)
+        end
       ]
     end
   end
@@ -20,6 +31,7 @@ end
 
 defmodule Spearmint.EventHandlerTest do
   use ExUnit.Case, async: true
+  use Spearmint.Query
 
   alias Spearmint.Event.Tick
   alias Spearmint.Exception.UndeclaredEmissionError
@@ -27,7 +39,6 @@ defmodule Spearmint.EventHandlerTest do
 
   require Spearmint.EventHandlerTest.Vectors, as: Vectors
   require Spearmint.Mutation, as: Mutation
-  require Spearmint.Query, as: Query
 
   defmodule Reset do
     defstruct []
@@ -84,8 +95,13 @@ defmodule Spearmint.EventHandlerTest do
     use Spearmint.EventHandler,
       event: Reset,
       query_vector: [
-        Query.include(Position),
-        Query.compose([Query.include(Position), Query.include(Frozen)])
+        query do
+          include(Position)
+        end,
+        query do
+          include(Position)
+          include(Frozen)
+        end
       ],
       emits: [Pair],
       handler_function: fn ids, projected ->
@@ -125,7 +141,7 @@ defmodule Spearmint.EventHandlerTest do
     defmodule MultipleEmissions do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [Query.include(Frozen)],
+        query_vector: Vectors.frozen(),
         emits: [Advanced, Reset],
         handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
     end
@@ -137,7 +153,7 @@ defmodule Spearmint.EventHandlerTest do
     defmodule NoDeclarations do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [Query.include(Frozen)],
+        query_vector: Vectors.frozen(),
         handler_function: fn _ids, _world -> {[], [%Reset{}]} end
     end
 
@@ -150,7 +166,7 @@ defmodule Spearmint.EventHandlerTest do
     defmodule MixedEmissions do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [Query.include(Frozen)],
+        query_vector: Vectors.frozen(),
         emits: [Advanced],
         handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
     end
@@ -166,7 +182,7 @@ defmodule Spearmint.EventHandlerTest do
     defmodule UndeclaredDetach do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [Query.include(Frozen)],
+        query_vector: Vectors.frozen(),
         handler_function: fn [id], _world ->
           mutations = [
             Mutation.target(id) |> Mutation.build([Mutation.detach(Frozen)]),
@@ -190,7 +206,7 @@ defmodule Spearmint.EventHandlerTest do
     defmodule MixedComponents do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [Query.include(Frozen)],
+        query_vector: Vectors.frozen(),
         handler_function: fn [id], _world ->
           mutation =
             Mutation.target(id)
@@ -237,7 +253,13 @@ defmodule Spearmint.EventHandlerTest do
 
   test "the default callback returns no mutations or events even with matches", %{world: world} do
     defmodule Default do
-      use Spearmint.EventHandler, event: Tick, query_vector: [Query.include(Position)]
+      use Spearmint.EventHandler,
+        event: Tick,
+        query_vector: [
+          query do
+            include(Position)
+          end
+        ]
     end
 
     assert Default.handle_event(%Tick{}, world) == {[], []}

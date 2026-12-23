@@ -1,15 +1,15 @@
 defmodule Spearmint.Example.Query.Movement do
-  alias Spearmint.Query
+  use Spearmint.Query
   alias Spearmint.Example.Component
 
   defmacro moving do
     quote do
       [
-        Query.compose([
-          Query.include(Component.Position),
-          Query.include(Component.Velocity),
-          Query.exclude(Component.Frozen)
-        ])
+        query do
+          include(Component.Position)
+          include(Component.Velocity)
+          exclude(Component.Frozen)
+        end
       ]
     end
   end

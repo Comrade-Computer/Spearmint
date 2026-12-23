@@ -26,21 +26,30 @@ defmodule Spearmint.Simulation do
         subschedule = schedule |> Enum.filter(fn system -> trigger in system.triggers() end)
 
         quote do
-          defp handle_event_impl([%unquote(trigger){} = trigger_event | event_queue], target_world, processed_events) do
-            {updated_world, new_events} = unquote(subschedule)
+          defp handle_event_impl(
+                 [%unquote(trigger){} = trigger_event | event_queue],
+                 target_world,
+                 processed_events
+               ) do
+            {updated_world, new_events} =
+              unquote(subschedule)
               |> Enum.reduce({target_world, []}, fn system, {world, emissions_acc} ->
                 {mutations, emissions} = system.handle_event(trigger_event, world)
 
-                updated_world = mutations
-                |> Enum.reduce(world, fn mutation, acc ->
-                  Spearmint.Mutation.apply(acc, mutation)
-                end)
+                updated_world =
+                  mutations
+                  |> Enum.reduce(world, fn mutation, acc ->
+                    Spearmint.Mutation.apply(acc, mutation)
+                  end)
 
                 {updated_world, [emissions_acc | emissions]}
               end)
 
             new_events_queue = new_events |> List.flatten()
-            handle_event_impl(Enum.concat(event_queue, new_events_queue), updated_world, [trigger_event | processed_events])
+
+            handle_event_impl(Enum.concat(event_queue, new_events_queue), updated_world, [
+              trigger_event | processed_events
+            ])
           end
 
           def handle_event(%unquote(trigger){} = trigger_event, target_world) do

@@ -18,16 +18,11 @@ defmodule Spearmint.Query do
     defstruct @enforce_keys
   end
 
-  def execute(query_function, world) do
-    %IntermediateResult{
-      domain: Spearmint.World.LiveEntities.get(world),
-      target_world: world
-    }
-    |> query_function.()
-    |> (fn ir -> ir.domain end).()
+  defmacro __using__(_opts) do
+    quote do
+      import unquote(__MODULE__), only: [query: 1]
+    end
   end
-
-  @type query_function :: (IntermediateResult.t() -> IntermediateResult.t())
 
   defp validate_component!(component, caller_env) do
     expanded_component = Macro.expand(component, caller_env)
@@ -41,15 +36,15 @@ defmodule Spearmint.Query do
     expanded_component
   end
 
-  defmacro include(component) do
-    expanded_component = validate_component!(component, __CALLER__)
+  defp compile_element({:include, _metadata, [block]}, caller_env) do
+    component = validate_component!(block, caller_env)
 
     quote do
       {
-        [unquote(expanded_component)],
+        [unquote(component)],
         fn prev_result ->
           component_map =
-            Map.fetch!(prev_result.target_world, unquote(expanded_component))
+            Map.fetch!(prev_result.target_world, unquote(component))
 
           %IntermediateResult{
             domain:
@@ -64,15 +59,15 @@ defmodule Spearmint.Query do
     end
   end
 
-  defmacro exclude(component) do
-    expanded_component = validate_component!(component, __CALLER__)
+  defp compile_element({:exclude, _metadata, [block]}, caller_env) do
+    component = validate_component!(block, caller_env)
 
     quote do
       {
-        [unquote(expanded_component)],
+        [unquote(component)],
         fn prev_result ->
           component_map =
-            Map.fetch!(prev_result.target_world, unquote(expanded_component))
+            Map.fetch!(prev_result.target_world, unquote(component))
 
           %IntermediateResult{
             domain:
@@ -87,12 +82,12 @@ defmodule Spearmint.Query do
     end
   end
 
-  defmacro anyway(component) do
-    expanded_component = validate_component!(component, __CALLER__)
+  defp compile_element({:anyway, _metadata, [block]}, caller_env) do
+    component = validate_component!(block, caller_env)
 
     quote do
       {
-        [unquote(expanded_component)],
+        [unquote(component)],
         fn prev_result ->
           %IntermediateResult{
             domain: prev_result.domain,
@@ -103,10 +98,34 @@ defmodule Spearmint.Query do
     end
   end
 
-  defmacro compose(queries) do
-    expanded_list = Enum.map(queries, fn query -> Macro.expand(query, __CALLER__) end)
-    components = Enum.flat_map(expanded_list, fn query -> elem(query, 0) end) |> Enum.uniq()
-    functions = Enum.map(expanded_list, fn query -> elem(query, 1) end)
+  defp compile_element({directive, _metadata, block}, _caller_env)
+       when is_list(block) and directive in [:include, :exclude, :anyway] do
+    raise ArgumentError,
+      message:
+        "Incorrect arity to #{Kernel.inspect(directive)}. Expected arity=1 found arity=#{length(block)}"
+  end
+
+  defp compile_element({unexpected_component, _metadata, _block}, _caller_env) do
+    raise ArgumentError,
+      message:
+        "Unexpected query directive #{Kernel.inspect(unexpected_component)}. Must be include, exclude, or anyway"
+  end
+
+  defp compile_element(unexpected_literal, _caller_env) do
+    raise ArgumentError,
+      message:
+        "Unexpected literal #{Kernel.inspect(unexpected_literal)}. Must be a directive: include, exclude, or anyway"
+  end
+
+  defmacro query(do: {:__block__, _metadata, []}) do
+    raise ArgumentError,
+          "Spearmint.Query.query macro invoked with no queries. Empty list not allowed."
+  end
+
+  defmacro query(do: {:__block__, _metadata, queries}) do
+    queries = queries |> Enum.map(&compile_element(&1, __CALLER__))
+    components = Enum.flat_map(queries, fn query -> elem(query, 0) end) |> Enum.uniq()
+    functions = Enum.map(queries, fn query -> elem(query, 1) end)
 
     quote do
       {
@@ -118,16 +137,23 @@ defmodule Spearmint.Query do
     end
   end
 
-  defmacro base_compose(left, right) do
-    {l_components, l_function} = Macro.expand(left, __CALLER__)
-    {r_components, r_function} = Macro.expand(right, __CALLER__)
-    components = (l_components ++ r_components) |> Enum.uniq()
+  defmacro query(do: query) do
+    {components, function} = compile_element(query, __CALLER__)
 
     quote do
       {
         unquote(components),
-        fn prev_result -> prev_result |> unquote(l_function).() |> unquote(r_function).() end
+        unquote(function)
       }
     end
+  end
+
+  def execute(query_function, world) do
+    %IntermediateResult{
+      domain: Spearmint.World.LiveEntities.get(world),
+      target_world: world
+    }
+    |> query_function.()
+    |> (fn ir -> ir.domain end).()
   end
 end
