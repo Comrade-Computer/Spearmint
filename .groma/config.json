@@ -1,0 +1,24 @@
+{
+  "scanners": [
+    {
+      "id": "elixir",
+      "source": "@groma/scanner-elixir@0.1.1",
+      "include": [
+        "**/*.ex",
+        "**/mix.exs"
+      ],
+      "exclude": [
+        "deps/",
+        "_build/",
+        "test/"
+      ]
+    }
+  ],
+  "workSources": [
+    {
+      "id": "backlog",
+      "version": "2.0.5"
+    }
+  ],
+  "webHost": "127.0.0.1"
+}
