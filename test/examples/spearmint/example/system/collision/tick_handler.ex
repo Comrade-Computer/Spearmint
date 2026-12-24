@@ -1,9 +1,7 @@
 defmodule Spearmint.Example.System.Collision.TickHandler do
   use Spearmint.Query
-  require Spearmint.Query
-  require Spearmint.Mutation
+  use Spearmint.Mutation
 
-  alias Spearmint.Mutation
   alias Spearmint.Example.Component
 
   use Spearmint.EventHandler,
@@ -27,27 +25,21 @@ defmodule Spearmint.Example.System.Collision.TickHandler do
       if positions[mover_entity].x == position do
         {
           [
-            Mutation.build(
-              Mutation.target(mover_entity),
-              [
-                Mutation.detach(Component.Position),
-                Mutation.detach(Component.Velocity),
-                Mutation.detach(Component.Frozen)
-              ]
-            ),
-            Mutation.build(
-              Mutation.target(stationary_entity),
-              [
-                Mutation.attach(%Component.Velocity{dx: new_velocity})
-              ]
-            ),
-            Mutation.build(
-              Mutation.fresh(),
-              [
-                Mutation.attach(%Component.Position{x: position}),
-                Mutation.attach(%Component.Velocity{dx: new_velocity * -1})
-              ]
-            )
+            mutation do
+              target(mover_entity)
+              detach(Component.Position)
+              detach(Component.Velocity)
+              detach(Component.Frozen)
+            end,
+            mutation do
+              target(stationary_entity)
+              attach(%Component.Velocity{dx: new_velocity})
+            end,
+            mutation do
+              fresh()
+              attach(%Component.Position{x: position})
+              attach(%Component.Velocity{dx: new_velocity * -1})
+            end
           ],
           []
         }

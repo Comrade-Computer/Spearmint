@@ -21,11 +21,11 @@ end
 
 defmodule Spearmint.SystemTest do
   use ExUnit.Case, async: true
+  use Spearmint.Mutation
   use Spearmint.Query
 
   alias Spearmint.Event.Tick
 
-  require Spearmint.Mutation, as: Mutation
   require Spearmint.SystemTest.Vectors, as: Vectors
 
   defmodule Reset do
@@ -51,7 +51,12 @@ defmodule Spearmint.SystemTest do
       handler_function: &handle_tick/2
 
     defp handle_tick([id], _world) do
-      {[Mutation.target(id) |> Mutation.build([Mutation.detach(Velocity)])], []}
+      {[
+         mutation do
+           target(id)
+           detach(Velocity)
+         end
+       ], []}
     end
   end
 
@@ -95,7 +100,12 @@ defmodule Spearmint.SystemTest do
           end
         ],
         handler_function: fn [id], _world ->
-          {[Mutation.target(id) |> Mutation.build([Mutation.detach(Frozen)])], []}
+          {[
+             mutation do
+               target(id)
+               detach(Frozen)
+             end
+           ], []}
         end
     end
 
@@ -108,7 +118,12 @@ defmodule Spearmint.SystemTest do
           end
         ],
         handler_function: fn [id], _world ->
-          {[Mutation.target(id) |> Mutation.build([Mutation.detach(Velocity)])], []}
+          {[
+             mutation do
+               target(id)
+               detach(Velocity)
+             end
+           ], []}
         end
     end
 
@@ -201,10 +216,10 @@ defmodule Spearmint.SystemTest do
                  }
 
           {[
-             Mutation.target(id)
-             |> Mutation.build([
-               Mutation.attach(%Position{x: position.x + 1})
-             ])
+             mutation do
+               target(id)
+               attach(%Position{x: position.x + 1})
+             end
            ], []}
         end
     end
@@ -240,13 +255,13 @@ defmodule Spearmint.SystemTest do
         ],
         handler_function: fn [id], _world ->
           {[
-             Mutation.target(id)
-             |> Mutation.build([
-               Mutation.attach(%Velocity{}),
-               Mutation.detach(Position),
-               Mutation.attach(%Position{x: 4}),
-               Mutation.detach(Frozen)
-             ])
+             mutation do
+               target(id)
+               attach(%Velocity{})
+               detach(Position)
+               attach(%Position{x: 4})
+               detach(Frozen)
+             end
            ], []}
         end
     end
@@ -266,7 +281,7 @@ defmodule Spearmint.SystemTest do
            }
   end
 
-  test "fresh attaches all components in one list to the new entity", %{world: world} do
+  test "fresh attaches all components in the block to the same new entity", %{world: world} do
     defmodule SpawnTickHandler do
       use Spearmint.EventHandler,
         event: Tick,
@@ -279,10 +294,11 @@ defmodule Spearmint.SystemTest do
         ],
         handler_function: fn [_id], _world ->
           {[
-             Mutation.build(Mutation.fresh(), [
-               Mutation.attach(%Position{x: 5}),
-               Mutation.attach(%Velocity{})
-             ])
+             mutation do
+               fresh()
+               attach(%Position{x: 5})
+               attach(%Velocity{})
+             end
            ], []}
         end
     end
@@ -318,8 +334,14 @@ defmodule Spearmint.SystemTest do
           pair = left <> ":" <> right
 
           {[
-             Mutation.target(pair) |> Mutation.build([Mutation.attach(%Frozen{})]),
-             Mutation.target(pair) |> Mutation.build([Mutation.attach(%Velocity{})])
+             mutation do
+               target(pair)
+               attach(%Frozen{})
+             end,
+             mutation do
+               target(pair)
+               attach(%Velocity{})
+             end
            ], []}
         end
     end

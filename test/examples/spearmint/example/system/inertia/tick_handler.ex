@@ -1,9 +1,7 @@
 defmodule Spearmint.Example.System.Inertia.TickHandler do
-  require Spearmint.Query
-  require Spearmint.Mutation
+  use Spearmint.Mutation
   require Spearmint.Example.Query.Movement
 
-  alias Spearmint.Mutation
   alias Spearmint.Example.Component
 
   use Spearmint.EventHandler,
@@ -17,14 +15,13 @@ defmodule Spearmint.Example.System.Inertia.TickHandler do
        ) do
     {
       [
-        Mutation.build(
-          Mutation.target(target_entity),
-          [
-            Mutation.attach(%Component.Position{
-              x: positions[target_entity].x + velocities[target_entity].dx
-            })
-          ]
-        )
+        mutation do
+          target(target_entity)
+
+          attach(%Component.Position{
+            x: positions[target_entity].x + velocities[target_entity].dx
+          })
+        end
       ],
       []
     }

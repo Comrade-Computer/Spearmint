@@ -31,6 +31,7 @@ end
 
 defmodule Spearmint.EventHandlerTest do
   use ExUnit.Case, async: true
+  use Spearmint.Mutation
   use Spearmint.Query
 
   alias Spearmint.Event.Tick
@@ -38,7 +39,6 @@ defmodule Spearmint.EventHandlerTest do
   alias Spearmint.Exception.UndeclaredMutationError
 
   require Spearmint.EventHandlerTest.Vectors, as: Vectors
-  require Spearmint.Mutation, as: Mutation
 
   defmodule Reset do
     defstruct []
@@ -83,8 +83,14 @@ defmodule Spearmint.EventHandlerTest do
       %{Position => %{^id => %Position{x: x}}} = projected
 
       mutations = [
-        Mutation.target(id) |> Mutation.build([Mutation.attach(%Position{x: x + 1})]),
-        Mutation.target(id) |> Mutation.build([Mutation.detach(Velocity)])
+        mutation do
+          target(id)
+          attach(%Position{x: x + 1})
+        end,
+        mutation do
+          target(id)
+          detach(Velocity)
+        end
       ]
 
       {mutations, [%Advanced{id: id}]}
@@ -185,8 +191,14 @@ defmodule Spearmint.EventHandlerTest do
         query_vector: Vectors.frozen(),
         handler_function: fn [id], _world ->
           mutations = [
-            Mutation.target(id) |> Mutation.build([Mutation.detach(Frozen)]),
-            Mutation.target(id) |> Mutation.build([Mutation.detach(Velocity)])
+            mutation do
+              target(id)
+              detach(Frozen)
+            end,
+            mutation do
+              target(id)
+              detach(Velocity)
+            end
           ]
 
           {mutations, []}
@@ -209,11 +221,11 @@ defmodule Spearmint.EventHandlerTest do
         query_vector: Vectors.frozen(),
         handler_function: fn [id], _world ->
           mutation =
-            Mutation.target(id)
-            |> Mutation.build([
-              Mutation.attach(%Velocity{}),
-              Mutation.detach(Frozen)
-            ])
+            mutation do
+              target(id)
+              attach(%Velocity{})
+              detach(Frozen)
+            end
 
           {[mutation], []}
         end

@@ -1,10 +1,9 @@
 defmodule Spearmint.SimulationTest do
   use ExUnit.Case, async: true
+  use Spearmint.Mutation
   use Spearmint.Query
 
   alias Spearmint.Event.Tick
-
-  require Spearmint.Mutation, as: Mutation
 
   defmodule Reset do
     defstruct []
@@ -42,8 +41,14 @@ defmodule Spearmint.SimulationTest do
       emits: [Prepared],
       handler_function: fn [id], _world ->
         {[
-           Mutation.target(id) |> Mutation.build([Mutation.detach(Pending)]),
-           Mutation.target(id) |> Mutation.build([Mutation.attach(%Ready{})])
+           mutation do
+             target(id)
+             detach(Pending)
+           end,
+           mutation do
+             target(id)
+             attach(%Ready{})
+           end
          ], [%Prepared{id: id}]}
       end
   end
@@ -68,11 +73,11 @@ defmodule Spearmint.SimulationTest do
       emits: [Finished],
       handler_function: fn [id], _world ->
         {[
-           Mutation.target(id)
-           |> Mutation.build([
-             Mutation.detach(Ready),
-             Mutation.attach(%Done{})
-           ])
+           mutation do
+             target(id)
+             detach(Ready)
+             attach(%Done{})
+           end
          ], [%Finished{id: id}]}
       end
   end
@@ -94,7 +99,12 @@ defmodule Spearmint.SimulationTest do
         end
       ],
       handler_function: fn [id], _world ->
-        {[Mutation.target(id) |> Mutation.build([Mutation.detach(Done)])], []}
+        {[
+           mutation do
+             target(id)
+             detach(Done)
+           end
+         ], []}
       end
   end
 
