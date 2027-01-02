@@ -116,12 +116,6 @@ defmodule Spearmint.Mutation do
         "Unexpected literal #{Macro.to_string(unexpected_literal)}. Must be a mutation directive: attach or detach"
   end
 
-  defp compile_mutations([], _caller_env) do
-    raise ArgumentError,
-      message:
-        "#{Kernel.inspect(__MODULE__)} mutation block found with no mutations. At least one mutation must be declared."
-  end
-
   defp compile_mutations(mutations, caller_env) when is_list(mutations) do
     mutations |> Enum.map(&compile_mutation(&1, caller_env))
   end

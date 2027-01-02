@@ -61,6 +61,25 @@ defmodule Spearmint.MutationTest do
       end
     end
 
+    test "requires an operation in an explicit block containing only a target" do
+      # Parsing a single statement normally drops the block wrapper.
+      block = {:__block__, [], [quote(do: fresh())]}
+      expression = quote do: mutation(do: unquote(block))
+
+      assert_raise ArgumentError,
+                   "A mutation requires at least one attach or detach directive after its target.",
+                   fn -> Macro.expand(expression, __ENV__) end
+    end
+
+    for directive <- ["attach", "detach"] do
+      test "rejects bare #{directive} without an argument" do
+        assert_mutation_error(unquote("fresh()\n#{directive}"), [
+          ~r/unexpected argument/i,
+          unquote(directive)
+        ])
+      end
+    end
+
     for invalid <- ["attach(%Position{})", "detach(Position)", "select(id)", "42"] do
       test "rejects #{invalid} in place of a target selector" do
         assert_mutation_error(unquote(invalid) <> "\ndetach(Frozen)", [
