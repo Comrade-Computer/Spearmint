@@ -1,8 +1,5 @@
 defmodule Spearmint.SimulationTest do
   use ExUnit.Case, async: true
-  use Spearmint.EventHandler
-  use Spearmint.Mutation
-  use Spearmint.Query
 
   alias Spearmint.Event.Tick
 
@@ -31,7 +28,9 @@ defmodule Spearmint.SimulationTest do
   end
 
   defmodule Prepare do
-    use Spearmint.System,
+    use Spearmint.System
+
+    system(
       event_handlers: [
         handler(
           event: Tick,
@@ -52,10 +51,13 @@ defmodule Spearmint.SimulationTest do
         ),
         handler(event: Prepared)
       ]
+    )
   end
 
   defmodule Finish do
-    use Spearmint.System,
+    use Spearmint.System
+
+    system(
       event_handlers: [
         handler(
           event: Tick,
@@ -73,10 +75,13 @@ defmodule Spearmint.SimulationTest do
         ),
         handler(event: Finished)
       ]
+    )
   end
 
   defmodule Clear do
-    use Spearmint.System,
+    use Spearmint.System
+
+    system(
       event_handlers: [
         handler(
           event: Reset,
@@ -91,10 +96,13 @@ defmodule Spearmint.SimulationTest do
           end
         )
       ]
+    )
   end
 
   defmodule Cascade do
-    use Spearmint.System,
+    use Spearmint.System
+
+    system(
       event_handlers: [
         handler(
           event: Prepared,
@@ -103,6 +111,7 @@ defmodule Spearmint.SimulationTest do
           handler_function: fn [_id], _world -> {[], [%Reset{}]} end
         )
       ]
+    )
   end
 
   defmodule CascadingPipeline do

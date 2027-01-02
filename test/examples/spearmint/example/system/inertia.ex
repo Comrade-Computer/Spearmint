@@ -1,14 +1,12 @@
 # Copyright (C) 2026 Aaron Schmidlkofer
 
 defmodule Spearmint.Example.System.Inertia do
-  use Spearmint.Mutation
-  use Spearmint.Query
-  use Spearmint.EventHandler
-
   require Spearmint.Example.Query.Movement
   alias Spearmint.Example.Component
 
-  use Spearmint.System,
+  use Spearmint.System
+
+  system(
     event_handlers: [
       handler(
         event: Spearmint.Event.Tick,
@@ -16,6 +14,7 @@ defmodule Spearmint.Example.System.Inertia do
         handler_function: &handle_tick/2
       )
     ]
+  )
 
   defp handle_tick(
          [target_entity],

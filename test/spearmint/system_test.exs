@@ -15,9 +15,6 @@ end
 
 defmodule Spearmint.SystemTest do
   use ExUnit.Case, async: true
-  use Spearmint.EventHandler
-  use Spearmint.Mutation
-  use Spearmint.Query
 
   alias Spearmint.Event.Tick
   alias Spearmint.Exception.DuplicateHandlerError
@@ -43,11 +40,14 @@ defmodule Spearmint.SystemTest do
   end
 
   defmodule Components do
-    use Spearmint.System,
+    use Spearmint.System
+
+    system(
       event_handlers: [
         handler(event: Tick, query_vector: [query(include: Position, exclude: Frozen)]),
         handler(event: Reset, query_vector: [query(include: Position, anyway: Velocity)])
       ]
+    )
   end
 
   defp apply_mutations(world, mutations) do
@@ -67,9 +67,23 @@ defmodule Spearmint.SystemTest do
     %{world: world}
   end
 
+  test "use Spearmint.System imports helpers without defining a system" do
+    defmodule HelpersOnly do
+      use Spearmint.System
+
+      def tick_handler, do: handler(event: Tick)
+    end
+
+    assert {Tick, [], [], _, []} = HelpersOnly.tick_handler()
+    refute function_exported?(HelpersOnly, :triggers, 0)
+    refute function_exported?(HelpersOnly, :emissions_map, 0)
+  end
+
   test "a system with no handlers declares no triggers or emissions" do
     defmodule Default do
       use Spearmint.System
+
+      system([])
     end
 
     assert Default.triggers() == []
@@ -78,11 +92,14 @@ defmodule Spearmint.SystemTest do
 
   test "the system reports the events each trigger can emit" do
     defmodule Notifications do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(event: Tick, emits: [Reset]),
           handler(event: Reset)
         ]
+      )
     end
 
     assert Notifications.triggers() == [Tick, Reset]
@@ -93,8 +110,9 @@ defmodule Spearmint.SystemTest do
     error =
       assert_raise DuplicateHandlerError, fn ->
         defmodule Duplicate do
-          use Spearmint.System,
-            event_handlers: [handler(event: Tick), handler(event: Tick)]
+          use Spearmint.System
+
+          system(event_handlers: [handler(event: Tick), handler(event: Tick)])
         end
       end
 
@@ -104,7 +122,9 @@ defmodule Spearmint.SystemTest do
 
   test "each event runs only its own queries and handler", %{world: world} do
     defmodule Dispatch do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -131,6 +151,7 @@ defmodule Spearmint.SystemTest do
             end
           )
         ]
+      )
     end
 
     assert {[tick], []} = Dispatch.handle_event(%Tick{}, world)
@@ -145,7 +166,9 @@ defmodule Spearmint.SystemTest do
     defmodule Movement do
       require Spearmint.SystemTest.Vectors, as: Vectors
 
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -153,6 +176,7 @@ defmodule Spearmint.SystemTest do
             handler_function: &handle_tick/2
           )
         ]
+      )
 
       defp handle_tick([id], _world) do
         {[
@@ -174,7 +198,9 @@ defmodule Spearmint.SystemTest do
 
   test "an empty query vector never invokes the callback", %{world: world} do
     defmodule Empty do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -182,6 +208,7 @@ defmodule Spearmint.SystemTest do
             handler_function: fn _ids, _world -> raise "unexpected callback" end
           )
         ]
+      )
     end
 
     assert Empty.handle_event(%Tick{}, world) == {[], []}
@@ -196,7 +223,9 @@ defmodule Spearmint.SystemTest do
 
   test "each matching entity gets only its own queried components", %{world: world} do
     defmodule Projection do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -218,6 +247,7 @@ defmodule Spearmint.SystemTest do
             end
           )
         ]
+      )
     end
 
     assert {mutations, []} = Projection.handle_event(%Tick{}, world)
@@ -235,7 +265,9 @@ defmodule Spearmint.SystemTest do
 
   test "returns ordered mutations for the same target", %{world: world} do
     defmodule Thaw do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -253,6 +285,7 @@ defmodule Spearmint.SystemTest do
             end
           )
         ]
+      )
     end
 
     assert {[mutation], []} = Thaw.handle_event(%Tick{}, world)
@@ -267,7 +300,9 @@ defmodule Spearmint.SystemTest do
 
   test "fresh attaches all components in the block to the same new entity", %{world: world} do
     defmodule Spawn do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -283,6 +318,7 @@ defmodule Spearmint.SystemTest do
             end
           )
         ]
+      )
     end
 
     assert {[mutation], []} = Spawn.handle_event(%Tick{}, world)
@@ -296,7 +332,9 @@ defmodule Spearmint.SystemTest do
 
   test "returns both mutations for each ordered combination", %{world: world} do
     defmodule Pairs do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -320,6 +358,7 @@ defmodule Spearmint.SystemTest do
             end
           )
         ]
+      )
     end
 
     pairs = ["a:a", "a:d", "b:a", "b:d"]
@@ -337,7 +376,9 @@ defmodule Spearmint.SystemTest do
 
   test "one empty domain prevents all callbacks", %{world: world} do
     defmodule NoMatches do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -348,6 +389,7 @@ defmodule Spearmint.SystemTest do
             handler_function: fn _ids, _world -> raise "unexpected callback" end
           )
         ]
+      )
     end
 
     empty = %{world | Velocity => %{}}

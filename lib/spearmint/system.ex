@@ -1,5 +1,15 @@
 defmodule Spearmint.System do
-  defmacro __using__(opts) do
+  defmacro __using__(_opts) do
+    quote do
+      use Spearmint.Mutation
+      use Spearmint.Query
+      use Spearmint.EventHandler
+
+      import unquote(__MODULE__), only: [system: 1]
+    end
+  end
+
+  defmacro system(opts) do
     event_handlers =
       opts
       |> Keyword.get(:event_handlers, [])

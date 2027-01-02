@@ -22,7 +22,6 @@ end
 defmodule Spearmint.EventHandlerTest do
   use ExUnit.Case, async: true
   use Spearmint.EventHandler
-  use Spearmint.Mutation
   use Spearmint.Query
 
   alias Spearmint.Event.Tick
@@ -60,11 +59,15 @@ defmodule Spearmint.EventHandlerTest do
   end
 
   defmodule EventOnly do
-    use Spearmint.System, event_handlers: [handler(event: Tick)]
+    use Spearmint.System
+
+    system(event_handlers: [handler(event: Tick)])
   end
 
   defmodule Advance do
-    use Spearmint.System,
+    use Spearmint.System
+
+    system(
       event_handlers: [
         handler(
           event: Tick,
@@ -73,6 +76,7 @@ defmodule Spearmint.EventHandlerTest do
           handler_function: &advance/2
         )
       ]
+    )
 
     defp advance([id], projected) do
       %{Position => %{^id => %Position{x: x}}} = projected
@@ -93,7 +97,9 @@ defmodule Spearmint.EventHandlerTest do
   end
 
   defmodule Pairs do
-    use Spearmint.System,
+    use Spearmint.System
+
+    system(
       event_handlers: [
         handler(
           event: Reset,
@@ -107,6 +113,7 @@ defmodule Spearmint.EventHandlerTest do
           end
         )
       ]
+    )
   end
 
   setup do
@@ -148,7 +155,9 @@ defmodule Spearmint.EventHandlerTest do
 
   test "a callback can emit multiple declared event types", %{world: world} do
     defmodule MultipleEmissions do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -157,6 +166,7 @@ defmodule Spearmint.EventHandlerTest do
             handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
           )
         ]
+      )
     end
 
     assert MultipleEmissions.handle_event(%Tick{}, world) == {[], [%Advanced{id: "c"}, %Reset{}]}
@@ -164,7 +174,9 @@ defmodule Spearmint.EventHandlerTest do
 
   test "omitting emits disallows all emissions", %{world: world} do
     defmodule NoDeclarations do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -172,6 +184,7 @@ defmodule Spearmint.EventHandlerTest do
             handler_function: fn _ids, _world -> {[], [%Reset{}]} end
           )
         ]
+      )
     end
 
     assert_raise UndeclaredEmissionError, fn -> NoDeclarations.handle_event(%Tick{}, world) end
@@ -181,7 +194,9 @@ defmodule Spearmint.EventHandlerTest do
     world: world
   } do
     defmodule MixedEmissions do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -190,6 +205,7 @@ defmodule Spearmint.EventHandlerTest do
             handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
           )
         ]
+      )
     end
 
     error =
@@ -201,7 +217,9 @@ defmodule Spearmint.EventHandlerTest do
 
   test "a later mutation cannot modify a world component omitted from the query", %{world: world} do
     defmodule UndeclaredDetach do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -222,6 +240,7 @@ defmodule Spearmint.EventHandlerTest do
             end
           )
         ]
+      )
     end
 
     error =
@@ -235,7 +254,9 @@ defmodule Spearmint.EventHandlerTest do
 
   test "every component in a single mutation must be declared by the query", %{world: world} do
     defmodule MixedComponents do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -252,6 +273,7 @@ defmodule Spearmint.EventHandlerTest do
             end
           )
         ]
+      )
     end
 
     assert_raise UndeclaredMutationError, fn -> MixedComponents.handle_event(%Tick{}, world) end
@@ -277,7 +299,9 @@ defmodule Spearmint.EventHandlerTest do
 
   test "an empty vector skips the callback", %{world: world} do
     defmodule Empty do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
@@ -285,6 +309,7 @@ defmodule Spearmint.EventHandlerTest do
             handler_function: fn _ids, _world -> raise "unexpected callback" end
           )
         ]
+      )
     end
 
     assert Empty.handle_event(%Tick{}, world) == {[], []}
@@ -292,13 +317,16 @@ defmodule Spearmint.EventHandlerTest do
 
   test "the default callback returns no mutations or events even with matches", %{world: world} do
     defmodule Default do
-      use Spearmint.System,
+      use Spearmint.System
+
+      system(
         event_handlers: [
           handler(
             event: Tick,
             query_vector: [query(include: Position)]
           )
         ]
+      )
     end
 
     assert Default.handle_event(%Tick{}, world) == {[], []}

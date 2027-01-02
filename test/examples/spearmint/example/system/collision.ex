@@ -1,13 +1,11 @@
 # Copyright (C) 2026 Aaron Schmidlkofer
 
 defmodule Spearmint.Example.System.Collision do
-  use Spearmint.Mutation
-  use Spearmint.Query
-  use Spearmint.EventHandler
-
   alias Spearmint.Example.Component
 
-  use Spearmint.System,
+  use Spearmint.System
+
+  system(
     event_handlers: [
       handler(
         event: Spearmint.Event.Tick,
@@ -54,4 +52,5 @@ defmodule Spearmint.Example.System.Collision do
         end
       )
     ]
+  )
 end
