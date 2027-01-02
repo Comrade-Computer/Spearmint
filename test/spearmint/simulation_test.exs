@@ -1,5 +1,6 @@
 defmodule Spearmint.SimulationTest do
   use ExUnit.Case, async: true
+  use Spearmint.EventHandler
   use Spearmint.Mutation
   use Spearmint.Query
 
@@ -29,85 +30,79 @@ defmodule Spearmint.SimulationTest do
     defstruct []
   end
 
-  defmodule PrepareTickHandler do
-    use Spearmint.EventHandler,
-      event: Tick,
-      query_vector: [query(include: Pending, anyway: Ready)],
-      emits: [Prepared],
-      handler_function: fn [id], _world ->
-        {[
-           mutation do
-             target(id)
-             detach(Pending)
-           end,
-           mutation do
-             target(id)
-             attach(%Ready{})
-           end
-         ], [%Prepared{id: id}]}
-      end
-  end
-
-  defmodule PreparedHandler do
-    use Spearmint.EventHandler, event: Prepared
-  end
-
   defmodule Prepare do
-    use Spearmint.System, event_handlers: [PrepareTickHandler, PreparedHandler]
-  end
-
-  defmodule FinishTickHandler do
-    use Spearmint.EventHandler,
-      event: Tick,
-      query_vector: [query(include: Ready, anyway: Done)],
-      emits: [Finished],
-      handler_function: fn [id], _world ->
-        {[
-           mutation do
-             target(id)
-             detach(Ready)
-             attach(%Done{})
-           end
-         ], [%Finished{id: id}]}
-      end
-  end
-
-  defmodule FinishedHandler do
-    use Spearmint.EventHandler, event: Finished
+    use Spearmint.System,
+      event_handlers: [
+        handler(
+          event: Tick,
+          query_vector: [query(include: Pending, anyway: Ready)],
+          emits: [Prepared],
+          handler_function: fn [id], _world ->
+            {[
+               mutation do
+                 target(id)
+                 detach(Pending)
+               end,
+               mutation do
+                 target(id)
+                 attach(%Ready{})
+               end
+             ], [%Prepared{id: id}]}
+          end
+        ),
+        handler(event: Prepared)
+      ]
   end
 
   defmodule Finish do
-    use Spearmint.System, event_handlers: [FinishTickHandler, FinishedHandler]
-  end
-
-  defmodule ClearResetHandler do
-    use Spearmint.EventHandler,
-      event: Reset,
-      query_vector: [query(include: Done)],
-      handler_function: fn [id], _world ->
-        {[
-           mutation do
-             target(id)
-             detach(Done)
-           end
-         ], []}
-      end
+    use Spearmint.System,
+      event_handlers: [
+        handler(
+          event: Tick,
+          query_vector: [query(include: Ready, anyway: Done)],
+          emits: [Finished],
+          handler_function: fn [id], _world ->
+            {[
+               mutation do
+                 target(id)
+                 detach(Ready)
+                 attach(%Done{})
+               end
+             ], [%Finished{id: id}]}
+          end
+        ),
+        handler(event: Finished)
+      ]
   end
 
   defmodule Clear do
-    use Spearmint.System, event_handlers: [ClearResetHandler]
-  end
-
-  defmodule ResetAfterPreparation do
-    use Spearmint.EventHandler,
-      event: Prepared,
-      query_vector: [query(include: Done)],
-      emits: [Reset],
-      handler_function: fn [_id], _world -> {[], [%Reset{}]} end
+    use Spearmint.System,
+      event_handlers: [
+        handler(
+          event: Reset,
+          query_vector: [query(include: Done)],
+          handler_function: fn [id], _world ->
+            {[
+               mutation do
+                 target(id)
+                 detach(Done)
+               end
+             ], []}
+          end
+        )
+      ]
   end
 
   defmodule Cascade do
-    use Spearmint.System, event_handlers: [ResetAfterPreparation]
+    use Spearmint.System,
+      event_handlers: [
+        handler(
+          event: Prepared,
+          query_vector: [query(include: Done)],
+          emits: [Reset],
+          handler_function: fn [_id], _world -> {[], [%Reset{}]} end
+        )
+      ]
   end
 
   defmodule CascadingPipeline do

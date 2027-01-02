@@ -129,8 +129,7 @@ defmodule Spearmint.Mutation do
   defmacro mutation(do: {:__block__, _metadata, clauses}) when is_list(clauses) do
     if Enum.empty?(clauses) do
       raise ArgumentError,
-        message:
-          "A mutation must have a targeting clause and then one or more mutation clauses."
+        message: "A mutation must have a targeting clause and then one or more mutation clauses."
     end
 
     target_function = compile_target(Enum.at(clauses, 0) |> Macro.expand(__CALLER__))

@@ -21,6 +21,7 @@ end
 
 defmodule Spearmint.EventHandlerTest do
   use ExUnit.Case, async: true
+  use Spearmint.EventHandler
   use Spearmint.Mutation
   use Spearmint.Query
 
@@ -59,15 +60,19 @@ defmodule Spearmint.EventHandlerTest do
   end
 
   defmodule EventOnly do
-    use Spearmint.EventHandler, event: Tick
+    use Spearmint.System, event_handlers: [handler(event: Tick)]
   end
 
   defmodule Advance do
-    use Spearmint.EventHandler,
-      event: Tick,
-      query_vector: Vectors.movable(),
-      emits: [Advanced],
-      handler_function: &advance/2
+    use Spearmint.System,
+      event_handlers: [
+        handler(
+          event: Tick,
+          query_vector: Vectors.movable(),
+          emits: [Advanced],
+          handler_function: &advance/2
+        )
+      ]
 
     defp advance([id], projected) do
       %{Position => %{^id => %Position{x: x}}} = projected
@@ -88,16 +93,20 @@ defmodule Spearmint.EventHandlerTest do
   end
 
   defmodule Pairs do
-    use Spearmint.EventHandler,
-      event: Reset,
-      query_vector: [
-        query(include: Position),
-        query(include: Position, include: Frozen)
-      ],
-      emits: [Pair],
-      handler_function: fn ids, projected ->
-        {[], [%Pair{ids: ids, projected: projected}]}
-      end
+    use Spearmint.System,
+      event_handlers: [
+        handler(
+          event: Reset,
+          query_vector: [
+            query(include: Position),
+            query(include: Position, include: Frozen)
+          ],
+          emits: [Pair],
+          handler_function: fn ids, projected ->
+            {[], [%Pair{ids: ids, projected: projected}]}
+          end
+        )
+      ]
   end
 
   setup do
@@ -112,29 +121,42 @@ defmodule Spearmint.EventHandlerTest do
 
   test "event is required at compile time" do
     assert_raise KeyError, ~r/:event/, fn ->
-      defmodule MissingEvent do
-        use Spearmint.EventHandler
-      end
+      Macro.expand(quote(do: handler([])), __ENV__)
     end
   end
 
-  test "event returns the declared event module" do
-    assert Pairs.event() == Reset
+  test "handler preserves query order and collects each component once", %{world: world} do
+    callback = fn ids, projected -> {[], [%Pair{ids: ids, projected: projected}]} end
+
+    assert {Reset, [Position, Frozen], [{[Position], all}, {[Position, Frozen], frozen}],
+            ^callback, [Pair]} =
+             handler(
+               event: Reset,
+               query_vector: [query(include: Position), query(include: Position, include: Frozen)],
+               handler_function: callback,
+               emits: [Pair]
+             )
+
+    assert Spearmint.Query.execute(all, world) == MapSet.new(["a", "b", "c"])
+    assert Spearmint.Query.execute(frozen, world) == MapSet.new(["c"])
   end
 
-  test "emits returns the declared event modules" do
-    assert Advance.emits() == [Advanced]
-    assert Pairs.emits() == [Pair]
-    assert EventOnly.emits() == []
+  test "only the event is required for a handler", %{world: world} do
+    assert {Tick, [], [], callback, []} = handler(event: Tick)
+    assert callback.([], world) == {[], []}
   end
 
   test "a callback can emit multiple declared event types", %{world: world} do
     defmodule MultipleEmissions do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: Vectors.frozen(),
-        emits: [Advanced, Reset],
-        handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: Vectors.frozen(),
+            emits: [Advanced, Reset],
+            handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
+          )
+        ]
     end
 
     assert MultipleEmissions.handle_event(%Tick{}, world) == {[], [%Advanced{id: "c"}, %Reset{}]}
@@ -142,24 +164,32 @@ defmodule Spearmint.EventHandlerTest do
 
   test "omitting emits disallows all emissions", %{world: world} do
     defmodule NoDeclarations do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: Vectors.frozen(),
-        handler_function: fn _ids, _world -> {[], [%Reset{}]} end
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: Vectors.frozen(),
+            handler_function: fn _ids, _world -> {[], [%Reset{}]} end
+          )
+        ]
     end
 
     assert_raise UndeclaredEmissionError, fn -> NoDeclarations.handle_event(%Tick{}, world) end
   end
 
-  test "an undeclared event after a declared one identifies the event and handler", %{
+  test "an undeclared event after a declared one identifies the event and system", %{
     world: world
   } do
     defmodule MixedEmissions do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: Vectors.frozen(),
-        emits: [Advanced],
-        handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: Vectors.frozen(),
+            emits: [Advanced],
+            handler_function: fn [id], _world -> {[], [%Advanced{id: id}, %Reset{}]} end
+          )
+        ]
     end
 
     error =
@@ -171,23 +201,27 @@ defmodule Spearmint.EventHandlerTest do
 
   test "a later mutation cannot modify a world component omitted from the query", %{world: world} do
     defmodule UndeclaredDetach do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: Vectors.frozen(),
-        handler_function: fn [id], _world ->
-          mutations = [
-            mutation do
-              target(id)
-              detach(Frozen)
-            end,
-            mutation do
-              target(id)
-              detach(Velocity)
-            end
-          ]
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: Vectors.frozen(),
+            handler_function: fn [id], _world ->
+              mutations = [
+                mutation do
+                  target(id)
+                  detach(Frozen)
+                end,
+                mutation do
+                  target(id)
+                  detach(Velocity)
+                end
+              ]
 
-          {mutations, []}
-        end
+              {mutations, []}
+            end
+          )
+        ]
     end
 
     error =
@@ -201,19 +235,23 @@ defmodule Spearmint.EventHandlerTest do
 
   test "every component in a single mutation must be declared by the query", %{world: world} do
     defmodule MixedComponents do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: Vectors.frozen(),
-        handler_function: fn [id], _world ->
-          mutation =
-            mutation do
-              target(id)
-              attach(%Velocity{})
-              detach(Frozen)
-            end
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: Vectors.frozen(),
+            handler_function: fn [id], _world ->
+              mutation =
+                mutation do
+                  target(id)
+                  attach(%Velocity{})
+                  detach(Frozen)
+                end
 
-          {[mutation], []}
-        end
+              {[mutation], []}
+            end
+          )
+        ]
     end
 
     assert_raise UndeclaredMutationError, fn -> MixedComponents.handle_event(%Tick{}, world) end
@@ -230,7 +268,7 @@ defmodule Spearmint.EventHandlerTest do
     assert_raise FunctionClauseError, fn -> Advance.handle_event(%Reset{}, world) end
   end
 
-  test "the handler and its projected world include each queried component once" do
+  test "the system and its projected world include each queried component once" do
     assert Enum.sort(Pairs.components()) == Enum.sort([Position, Frozen])
     assert Enum.sort(Pairs.World.components()) == Enum.sort([Position, Frozen])
     assert Enum.sort(Advance.components()) == Enum.sort([Position, Frozen, Velocity])
@@ -239,10 +277,14 @@ defmodule Spearmint.EventHandlerTest do
 
   test "an empty vector skips the callback", %{world: world} do
     defmodule Empty do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [],
-        handler_function: fn _ids, _world -> raise "unexpected callback" end
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: [],
+            handler_function: fn _ids, _world -> raise "unexpected callback" end
+          )
+        ]
     end
 
     assert Empty.handle_event(%Tick{}, world) == {[], []}
@@ -250,9 +292,13 @@ defmodule Spearmint.EventHandlerTest do
 
   test "the default callback returns no mutations or events even with matches", %{world: world} do
     defmodule Default do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [query(include: Position)]
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: [query(include: Position)]
+          )
+        ]
     end
 
     assert Default.handle_event(%Tick{}, world) == {[], []}

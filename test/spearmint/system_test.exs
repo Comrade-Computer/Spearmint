@@ -15,12 +15,12 @@ end
 
 defmodule Spearmint.SystemTest do
   use ExUnit.Case, async: true
+  use Spearmint.EventHandler
   use Spearmint.Mutation
   use Spearmint.Query
 
   alias Spearmint.Event.Tick
-
-  require Spearmint.SystemTest.Vectors, as: Vectors
+  alias Spearmint.Exception.DuplicateHandlerError
 
   defmodule Reset do
     defstruct []
@@ -38,24 +38,16 @@ defmodule Spearmint.SystemTest do
     defstruct []
   end
 
-  defmodule MovementTickHandler do
-    use Spearmint.EventHandler,
-      event: Tick,
-      query_vector: Vectors.moving(),
-      handler_function: &handle_tick/2
-
-    defp handle_tick([id], _world) do
-      {[
-         mutation do
-           target(id)
-           detach(Velocity)
-         end
-       ], []}
-    end
-  end
-
   defmodule Target do
     use Spearmint.World, components: [Position, Velocity, Frozen], fresh: fn -> "new" end
+  end
+
+  defmodule Components do
+    use Spearmint.System,
+      event_handlers: [
+        handler(event: Tick, query_vector: [query(include: Position, exclude: Frozen)]),
+        handler(event: Reset, query_vector: [query(include: Position, anyway: Velocity)])
+      ]
   end
 
   defp apply_mutations(world, mutations) do
@@ -75,136 +67,160 @@ defmodule Spearmint.SystemTest do
     %{world: world}
   end
 
-  test "a system with no triggers reports an empty trigger list" do
-    {:module, system, _bytecode, _result} =
-      defmodule Default do
-        use Spearmint.System
+  test "a system with no handlers declares no triggers or emissions" do
+    defmodule Default do
+      use Spearmint.System
+    end
+
+    assert Default.triggers() == []
+    assert Default.emissions_map() == %{}
+  end
+
+  test "the system reports the events each trigger can emit" do
+    defmodule Notifications do
+      use Spearmint.System,
+        event_handlers: [
+          handler(event: Tick, emits: [Reset]),
+          handler(event: Reset)
+        ]
+    end
+
+    assert Notifications.triggers() == [Tick, Reset]
+    assert Notifications.emissions_map() == %{Tick => [Reset], Reset => []}
+  end
+
+  test "duplicate triggers identify the event and system at compile time" do
+    error =
+      assert_raise DuplicateHandlerError, fn ->
+        defmodule Duplicate do
+          use Spearmint.System,
+            event_handlers: [handler(event: Tick), handler(event: Tick)]
+        end
       end
 
-    assert system.triggers() == []
+    assert error.message =~ inspect(Tick)
+    assert error.message =~ inspect(__MODULE__.Duplicate)
   end
 
   test "each event runs only its own queries and handler", %{world: world} do
-    defmodule DispatchTickHandler do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [query(include: Frozen)],
-        handler_function: fn [id], _world ->
-          {[
-             mutation do
-               target(id)
-               detach(Frozen)
-             end
-           ], []}
-        end
+    defmodule Dispatch do
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: [query(include: Frozen)],
+            handler_function: fn [id], _world ->
+              {[
+                 mutation do
+                   target(id)
+                   detach(Frozen)
+                 end
+               ], []}
+            end
+          ),
+          handler(
+            event: Reset,
+            query_vector: [query(include: Velocity)],
+            handler_function: fn [id], _world ->
+              {[
+                 mutation do
+                   target(id)
+                   detach(Velocity)
+                 end
+               ], []}
+            end
+          )
+        ]
     end
 
-    defmodule DispatchResetHandler do
-      use Spearmint.EventHandler,
-        event: Reset,
-        query_vector: [query(include: Velocity)],
-        handler_function: fn [id], _world ->
-          {[
-             mutation do
-               target(id)
-               detach(Velocity)
-             end
-           ], []}
-        end
-    end
-
-    {:module, system, _bytecode, _result} =
-      defmodule Dispatch do
-        use Spearmint.System, event_handlers: [DispatchTickHandler, DispatchResetHandler]
-      end
-
-    assert {[tick], []} = system.handle_event(%Tick{}, world)
+    assert {[tick], []} = Dispatch.handle_event(%Tick{}, world)
     assert Spearmint.Mutation.apply(world, tick) == %{world | Frozen => %{}}
 
-    assert {reset, []} = system.handle_event(%Reset{}, world)
+    assert {reset, []} = Dispatch.handle_event(%Reset{}, world)
     assert length(reset) == 2
     assert apply_mutations(world, reset) == %{world | Velocity => %{}}
   end
 
   test "a shared query vector macro works with a private handler", %{world: world} do
-    {:module, system, _bytecode, _result} =
-      defmodule Movement do
-        use Spearmint.System, event_handlers: [MovementTickHandler]
+    defmodule Movement do
+      require Spearmint.SystemTest.Vectors, as: Vectors
+
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: Vectors.moving(),
+            handler_function: &handle_tick/2
+          )
+        ]
+
+      defp handle_tick([id], _world) do
+        {[
+           mutation do
+             target(id)
+             detach(Velocity)
+           end
+         ], []}
       end
+    end
 
     velocities = world |> Map.fetch!(Velocity) |> Map.put("c", %Velocity{})
     world = %{world | Velocity => velocities}
-    assert Enum.sort(system.components()) == Enum.sort([Position, Velocity, Frozen])
+    assert Enum.sort(Movement.components()) == Enum.sort([Position, Velocity, Frozen])
     expected = %{world | Velocity => Map.delete(velocities, "a")}
-    assert {[mutation], []} = system.handle_event(%Tick{}, world)
+    assert {[mutation], []} = Movement.handle_event(%Tick{}, world)
     assert Spearmint.Mutation.apply(world, mutation) == expected
   end
 
   test "an empty query vector never invokes the callback", %{world: world} do
-    defmodule EmptyTickHandler do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [],
-        handler_function: fn _ids, _world -> raise "unexpected callback" end
+    defmodule Empty do
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: [],
+            handler_function: fn _ids, _world -> raise "unexpected callback" end
+          )
+        ]
     end
 
-    {:module, system, _bytecode, _result} =
-      defmodule Empty do
-        use Spearmint.System, event_handlers: [EmptyTickHandler]
-      end
-
-    assert system.handle_event(%Tick{}, world) == {[], []}
+    assert Empty.handle_event(%Tick{}, world) == {[], []}
   end
 
-  test "the generated world includes each referenced component once", %{world: world} do
-    defmodule ComponentsTickHandler do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [
-          query(include: Position, exclude: Frozen),
-          query(include: Position, anyway: Velocity)
-        ],
-        handler_function: fn _ids, _world -> {[], []} end
-    end
-
-    {:module, system, _bytecode, _result} =
-      defmodule Components do
-        use Spearmint.System, event_handlers: [ComponentsTickHandler]
-      end
-
-    micro_world = Module.safe_concat(system, World)
-    assert Enum.sort(micro_world.components()) == Enum.sort([Position, Frozen, Velocity])
-    assert system.handle_event(%Tick{}, world) == {[], []}
+  test "the system and its world deduplicate components across handlers", %{world: world} do
+    expected = Enum.sort([Position, Frozen, Velocity])
+    assert Enum.sort(Components.components()) == expected
+    assert Enum.sort(Components.World.components()) == expected
+    assert Components.handle_event(%Tick{}, world) == {[], []}
   end
 
   test "each matching entity gets only its own queried components", %{world: world} do
-    defmodule ProjectionTickHandler do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [query(include: Position, exclude: Frozen)],
-        handler_function: fn [id], projected ->
-          position = projected |> Map.fetch!(Position) |> Map.fetch!(id)
+    defmodule Projection do
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: [query(include: Position, exclude: Frozen)],
+            handler_function: fn [id], projected ->
+              position = projected |> Map.fetch!(Position) |> Map.fetch!(id)
 
-          assert Map.from_struct(projected) == %{
-                   Position => %{id => position},
-                   Frozen => %{}
-                 }
+              assert Map.from_struct(projected) == %{
+                       Position => %{id => position},
+                       Frozen => %{}
+                     }
 
-          {[
-             mutation do
-               target(id)
-               attach(%Position{x: position.x + 1})
-             end
-           ], []}
-        end
+              {[
+                 mutation do
+                   target(id)
+                   attach(%Position{x: position.x + 1})
+                 end
+               ], []}
+            end
+          )
+        ]
     end
 
-    {:module, system, _bytecode, _result} =
-      defmodule Projection do
-        use Spearmint.System, event_handlers: [ProjectionTickHandler]
-      end
-
-    assert {mutations, []} = system.handle_event(%Tick{}, world)
+    assert {mutations, []} = Projection.handle_event(%Tick{}, world)
     assert length(mutations) == 2
 
     assert apply_mutations(world, mutations) == %{
@@ -218,29 +234,28 @@ defmodule Spearmint.SystemTest do
   end
 
   test "returns ordered mutations for the same target", %{world: world} do
-    defmodule ThawTickHandler do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [query(include: Frozen, anyway: Position, anyway: Velocity)],
-        handler_function: fn [id], _world ->
-          {[
-             mutation do
-               target(id)
-               attach(%Velocity{})
-               detach(Position)
-               attach(%Position{x: 4})
-               detach(Frozen)
-             end
-           ], []}
-        end
+    defmodule Thaw do
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: [query(include: Frozen, anyway: Position, anyway: Velocity)],
+            handler_function: fn [id], _world ->
+              {[
+                 mutation do
+                   target(id)
+                   attach(%Velocity{})
+                   detach(Position)
+                   attach(%Position{x: 4})
+                   detach(Frozen)
+                 end
+               ], []}
+            end
+          )
+        ]
     end
 
-    {:module, system, _bytecode, _result} =
-      defmodule Thaw do
-        use Spearmint.System, event_handlers: [ThawTickHandler]
-      end
-
-    assert {[mutation], []} = system.handle_event(%Tick{}, world)
+    assert {[mutation], []} = Thaw.handle_event(%Tick{}, world)
 
     assert Spearmint.Mutation.apply(world, mutation) == %{
              world
@@ -251,27 +266,26 @@ defmodule Spearmint.SystemTest do
   end
 
   test "fresh attaches all components in the block to the same new entity", %{world: world} do
-    defmodule SpawnTickHandler do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [query(include: Frozen, anyway: Position, anyway: Velocity)],
-        handler_function: fn [_id], _world ->
-          {[
-             mutation do
-               fresh()
-               attach(%Position{x: 5})
-               attach(%Velocity{})
-             end
-           ], []}
-        end
+    defmodule Spawn do
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: [query(include: Frozen, anyway: Position, anyway: Velocity)],
+            handler_function: fn [_id], _world ->
+              {[
+                 mutation do
+                   fresh()
+                   attach(%Position{x: 5})
+                   attach(%Velocity{})
+                 end
+               ], []}
+            end
+          )
+        ]
     end
 
-    {:module, system, _bytecode, _result} =
-      defmodule Spawn do
-        use Spearmint.System, event_handlers: [SpawnTickHandler]
-      end
-
-    assert {[mutation], []} = system.handle_event(%Tick{}, world)
+    assert {[mutation], []} = Spawn.handle_event(%Tick{}, world)
 
     assert Spearmint.Mutation.apply(world, mutation) == %{
              world
@@ -281,33 +295,32 @@ defmodule Spearmint.SystemTest do
   end
 
   test "returns both mutations for each ordered combination", %{world: world} do
-    defmodule PairsTickHandler do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [
-          query(include: Position, exclude: Frozen),
-          query(include: Velocity)
-        ],
-        handler_function: fn [left, right], _world ->
-          pair = left <> ":" <> right
+    defmodule Pairs do
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: [
+              query(include: Position, exclude: Frozen),
+              query(include: Velocity)
+            ],
+            handler_function: fn [left, right], _world ->
+              pair = left <> ":" <> right
 
-          {[
-             mutation do
-               target(pair)
-               attach(%Frozen{})
-             end,
-             mutation do
-               target(pair)
-               attach(%Velocity{})
-             end
-           ], []}
-        end
+              {[
+                 mutation do
+                   target(pair)
+                   attach(%Frozen{})
+                 end,
+                 mutation do
+                   target(pair)
+                   attach(%Velocity{})
+                 end
+               ], []}
+            end
+          )
+        ]
     end
-
-    {:module, system, _bytecode, _result} =
-      defmodule Pairs do
-        use Spearmint.System, event_handlers: [PairsTickHandler]
-      end
 
     pairs = ["a:a", "a:d", "b:a", "b:d"]
 
@@ -317,28 +330,27 @@ defmodule Spearmint.SystemTest do
         Velocity => Map.new(["a", "d" | pairs], &{&1, %Velocity{}})
     }
 
-    assert {mutations, []} = system.handle_event(%Tick{}, world)
+    assert {mutations, []} = Pairs.handle_event(%Tick{}, world)
     assert length(mutations) == 8
     assert apply_mutations(world, mutations) == expected
   end
 
   test "one empty domain prevents all callbacks", %{world: world} do
-    defmodule NoMatchesTickHandler do
-      use Spearmint.EventHandler,
-        event: Tick,
-        query_vector: [
-          query(include: Position),
-          query(include: Velocity)
-        ],
-        handler_function: fn _ids, _world -> raise "unexpected callback" end
+    defmodule NoMatches do
+      use Spearmint.System,
+        event_handlers: [
+          handler(
+            event: Tick,
+            query_vector: [
+              query(include: Position),
+              query(include: Velocity)
+            ],
+            handler_function: fn _ids, _world -> raise "unexpected callback" end
+          )
+        ]
     end
 
-    {:module, system, _bytecode, _result} =
-      defmodule NoMatches do
-        use Spearmint.System, event_handlers: [NoMatchesTickHandler]
-      end
-
     empty = %{world | Velocity => %{}}
-    assert system.handle_event(%Tick{}, empty) == {[], []}
+    assert NoMatches.handle_event(%Tick{}, empty) == {[], []}
   end
 end

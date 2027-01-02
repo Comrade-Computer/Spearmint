@@ -56,10 +56,11 @@ defmodule Spearmint.Query do
 
   defp build_exclude_function(component) do
     quote do
-      fn prev_result -> component_map =
-        Map.fetch!(prev_result.target_world, unquote(component))
+      fn prev_result ->
+        component_map =
+          Map.fetch!(prev_result.target_world, unquote(component))
 
-      %IntermediateResult{
+        %IntermediateResult{
           domain:
             prev_result.domain
             |> MapSet.reject(fn entity ->
@@ -73,23 +74,33 @@ defmodule Spearmint.Query do
 
   defmacro query(opts!) do
     {includes, opts!} = Keyword.pop_values(opts!, :include)
-    includes = includes |> Macro.expand(__CALLER__) |> Enum.map(&(validate_component!(&1, __CALLER__)))
+
+    includes =
+      includes |> Macro.expand(__CALLER__) |> Enum.map(&validate_component!(&1, __CALLER__))
 
     {excludes, opts!} = Keyword.pop_values(opts!, :exclude)
-    excludes = excludes |> Macro.expand(__CALLER__) |> Enum.map(&(validate_component!(&1, __CALLER__)))
+
+    excludes =
+      excludes |> Macro.expand(__CALLER__) |> Enum.map(&validate_component!(&1, __CALLER__))
 
     {anyways, opts!} = Keyword.pop_values(opts!, :anyway)
-    anyways = anyways |> Macro.expand(__CALLER__) |> Enum.map(&(validate_component!(&1, __CALLER__)))
+
+    anyways =
+      anyways |> Macro.expand(__CALLER__) |> Enum.map(&validate_component!(&1, __CALLER__))
 
     if not Enum.empty?(opts!) do
-      raise ArgumentError, message: "Unexpected option #{Macro.to_string(Enum.at(opts!, 0))} to query macro. Should only be :include, :exclude, or :anyway."
+      raise ArgumentError,
+        message:
+          "Unexpected option #{Macro.to_string(Enum.at(opts!, 0))} to query macro. Should only be :include, :exclude, or :anyway."
     end
 
     if Enum.empty?(includes) and Enum.empty?(excludes) and Enum.empty?(anyways) do
-      raise ArgumentError, message: "Query macro called with no includes, excludes, or anyways. Empty query is not allowed."
+      raise ArgumentError,
+        message:
+          "Query macro called with no includes, excludes, or anyways. Empty query is not allowed."
     end
 
-    components = includes ++ excludes ++ anyways |> Enum.uniq()
+    components = (includes ++ excludes ++ anyways) |> Enum.uniq()
 
     includes_functions = Enum.map(includes, &build_include_function/1)
     excludes_functions = Enum.map(excludes, &build_exclude_function/1)
