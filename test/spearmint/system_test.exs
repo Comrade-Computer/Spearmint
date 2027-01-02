@@ -8,13 +8,7 @@ defmodule Spearmint.SystemTest.Vectors do
 
   defmacro moving do
     quote do
-      [
-        query do
-          include(Position)
-          include(Velocity)
-          exclude(Frozen)
-        end
-      ]
+      [query(include: Position, include: Velocity, exclude: Frozen)]
     end
   end
 end
@@ -94,11 +88,7 @@ defmodule Spearmint.SystemTest do
     defmodule DispatchTickHandler do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [
-          query do
-            include(Frozen)
-          end
-        ],
+        query_vector: [query(include: Frozen)],
         handler_function: fn [id], _world ->
           {[
              mutation do
@@ -112,11 +102,7 @@ defmodule Spearmint.SystemTest do
     defmodule DispatchResetHandler do
       use Spearmint.EventHandler,
         event: Reset,
-        query_vector: [
-          query do
-            include(Velocity)
-          end
-        ],
+        query_vector: [query(include: Velocity)],
         handler_function: fn [id], _world ->
           {[
              mutation do
@@ -175,14 +161,8 @@ defmodule Spearmint.SystemTest do
       use Spearmint.EventHandler,
         event: Tick,
         query_vector: [
-          query do
-            include(Position)
-            exclude(Frozen)
-          end,
-          query do
-            include(Position)
-            anyway(Velocity)
-          end
+          query(include: Position, exclude: Frozen),
+          query(include: Position, anyway: Velocity)
         ],
         handler_function: fn _ids, _world -> {[], []} end
     end
@@ -201,12 +181,7 @@ defmodule Spearmint.SystemTest do
     defmodule ProjectionTickHandler do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [
-          query do
-            include(Position)
-            exclude(Frozen)
-          end
-        ],
+        query_vector: [query(include: Position, exclude: Frozen)],
         handler_function: fn [id], projected ->
           position = projected |> Map.fetch!(Position) |> Map.fetch!(id)
 
@@ -246,13 +221,7 @@ defmodule Spearmint.SystemTest do
     defmodule ThawTickHandler do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [
-          query do
-            include(Frozen)
-            anyway(Position)
-            anyway(Velocity)
-          end
-        ],
+        query_vector: [query(include: Frozen, anyway: Position, anyway: Velocity)],
         handler_function: fn [id], _world ->
           {[
              mutation do
@@ -285,13 +254,7 @@ defmodule Spearmint.SystemTest do
     defmodule SpawnTickHandler do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [
-          query do
-            include(Frozen)
-            anyway(Position)
-            anyway(Velocity)
-          end
-        ],
+        query_vector: [query(include: Frozen, anyway: Position, anyway: Velocity)],
         handler_function: fn [_id], _world ->
           {[
              mutation do
@@ -322,13 +285,8 @@ defmodule Spearmint.SystemTest do
       use Spearmint.EventHandler,
         event: Tick,
         query_vector: [
-          query do
-            include(Position)
-            exclude(Frozen)
-          end,
-          query do
-            include(Velocity)
-          end
+          query(include: Position, exclude: Frozen),
+          query(include: Velocity)
         ],
         handler_function: fn [left, right], _world ->
           pair = left <> ":" <> right
@@ -369,12 +327,8 @@ defmodule Spearmint.SystemTest do
       use Spearmint.EventHandler,
         event: Tick,
         query_vector: [
-          query do
-            include(Position)
-          end,
-          query do
-            include(Velocity)
-          end
+          query(include: Position),
+          query(include: Velocity)
         ],
         handler_function: fn _ids, _world -> raise "unexpected callback" end
     end

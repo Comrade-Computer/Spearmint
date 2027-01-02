@@ -18,12 +18,6 @@ defmodule Spearmint.Query do
     defstruct @enforce_keys
   end
 
-  defmacro __using__(_opts) do
-    quote do
-      import unquote(__MODULE__), only: [query: 1]
-    end
-  end
-
   defp validate_component!(component, caller_env) do
     expanded_component = Macro.expand(component, caller_env)
 
@@ -36,96 +30,70 @@ defmodule Spearmint.Query do
     expanded_component
   end
 
-  defp compile_element({:include, _metadata, [block]}, caller_env) do
-    component = validate_component!(block, caller_env)
-
+  defmacro __using__(_opts) do
     quote do
-      {
-        [unquote(component)],
-        fn prev_result ->
-          component_map =
-            Map.fetch!(prev_result.target_world, unquote(component))
-
-          %IntermediateResult{
-            domain:
-              prev_result.domain
-              |> MapSet.filter(fn entity ->
-                Map.has_key?(component_map, entity)
-              end),
-            target_world: prev_result.target_world
-          }
-        end
-      }
+      import unquote(__MODULE__), only: [query: 1]
     end
   end
 
-  defp compile_element({:exclude, _metadata, [block]}, caller_env) do
-    component = validate_component!(block, caller_env)
-
+  defp build_include_function(component) do
     quote do
-      {
-        [unquote(component)],
-        fn prev_result ->
-          component_map =
-            Map.fetch!(prev_result.target_world, unquote(component))
+      fn prev_result ->
+        component_map =
+          Map.fetch!(prev_result.target_world, unquote(component))
 
-          %IntermediateResult{
-            domain:
-              prev_result.domain
-              |> MapSet.filter(fn entity ->
-                not Map.has_key?(component_map, entity)
-              end),
-            target_world: prev_result.target_world
-          }
-        end
-      }
+        %IntermediateResult{
+          domain:
+            prev_result.domain
+            |> MapSet.filter(fn entity ->
+              Map.has_key?(component_map, entity)
+            end),
+          target_world: prev_result.target_world
+        }
+      end
     end
   end
 
-  defp compile_element({:anyway, _metadata, [block]}, caller_env) do
-    component = validate_component!(block, caller_env)
-
+  defp build_exclude_function(component) do
     quote do
-      {
-        [unquote(component)],
-        fn prev_result ->
-          %IntermediateResult{
-            domain: prev_result.domain,
-            target_world: prev_result.target_world
-          }
-        end
-      }
+      fn prev_result -> component_map =
+        Map.fetch!(prev_result.target_world, unquote(component))
+
+      %IntermediateResult{
+          domain:
+            prev_result.domain
+            |> MapSet.reject(fn entity ->
+              Map.has_key?(component_map, entity)
+            end),
+          target_world: prev_result.target_world
+        }
+      end
     end
   end
 
-  defp compile_element({directive, _metadata, block}, _caller_env)
-       when is_list(block) and directive in [:include, :exclude, :anyway] do
-    raise ArgumentError,
-      message:
-        "Incorrect arity to #{Kernel.inspect(directive)}. Expected arity=1 found arity=#{length(block)}"
-  end
+  defmacro query(opts!) do
+    {includes, opts!} = Keyword.pop_values(opts!, :include)
+    includes = includes |> Macro.expand(__CALLER__) |> Enum.map(&(validate_component!(&1, __CALLER__)))
 
-  defp compile_element({unexpected_component, _metadata, _block}, _caller_env) do
-    raise ArgumentError,
-      message:
-        "Unexpected query directive #{Kernel.inspect(unexpected_component)}. Must be include, exclude, or anyway"
-  end
+    {excludes, opts!} = Keyword.pop_values(opts!, :exclude)
+    excludes = excludes |> Macro.expand(__CALLER__) |> Enum.map(&(validate_component!(&1, __CALLER__)))
 
-  defp compile_element(unexpected_literal, _caller_env) do
-    raise ArgumentError,
-      message:
-        "Unexpected literal #{Kernel.inspect(unexpected_literal)}. Must be a directive: include, exclude, or anyway"
-  end
+    {anyways, opts!} = Keyword.pop_values(opts!, :anyway)
+    anyways = anyways |> Macro.expand(__CALLER__) |> Enum.map(&(validate_component!(&1, __CALLER__)))
 
-  defmacro query(do: {:__block__, _metadata, []}) do
-    raise ArgumentError,
-          "Spearmint.Query.query macro invoked with no queries. Empty list not allowed."
-  end
+    if not Enum.empty?(opts!) do
+      raise ArgumentError, message: "Unexpected option #{Macro.to_string(Enum.at(opts!, 0))} to query macro. Should only be :include, :exclude, or :anyway."
+    end
 
-  defmacro query(do: {:__block__, _metadata, queries}) do
-    queries = queries |> Enum.map(&compile_element(&1, __CALLER__))
-    components = Enum.flat_map(queries, fn query -> elem(query, 0) end) |> Enum.uniq()
-    functions = Enum.map(queries, fn query -> elem(query, 1) end)
+    if Enum.empty?(includes) and Enum.empty?(excludes) and Enum.empty?(anyways) do
+      raise ArgumentError, message: "Query macro called with no includes, excludes, or anyways. Empty query is not allowed."
+    end
+
+    components = includes ++ excludes ++ anyways |> Enum.uniq()
+
+    includes_functions = Enum.map(includes, &build_include_function/1)
+    excludes_functions = Enum.map(excludes, &build_exclude_function/1)
+    functions = includes_functions ++ excludes_functions
 
     quote do
       {
@@ -133,17 +101,6 @@ defmodule Spearmint.Query do
         fn prev_result ->
           Enum.reduce(unquote(functions), prev_result, fn function, acc -> function.(acc) end)
         end
-      }
-    end
-  end
-
-  defmacro query(do: query) do
-    {components, function} = compile_element(query, __CALLER__)
-
-    quote do
-      {
-        unquote(components),
-        unquote(function)
       }
     end
   end

@@ -5,11 +5,11 @@ defmodule Spearmint.Example.Query.Movement do
   defmacro moving do
     quote do
       [
-        query do
-          include(Component.Position)
-          include(Component.Velocity)
-          exclude(Component.Frozen)
-        end
+        query(
+          include: Component.Position,
+          include: Component.Velocity,
+          exclude: Component.Frozen
+        )
       ]
     end
   end

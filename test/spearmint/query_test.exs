@@ -51,22 +51,13 @@ defmodule Spearmint.QueryTest do
     end
 
     test "returns the final domain after all composed filters run" do
-      {_components, filter} =
-        query do
-          include(Position)
-          include(Velocity)
-          exclude(Frozen)
-        end
+      {_components, filter} = query(include: Position, include: Velocity, exclude: Frozen)
 
       assert Query.execute(filter, populated_world()) == MapSet.new(["moving"])
     end
 
     test "returns an empty domain when no live entities match" do
-      {_components, filter} =
-        query do
-          include(Frozen)
-          exclude(Position)
-        end
+      {_components, filter} = query(include: Frozen, exclude: Position)
 
       assert Query.execute(filter, populated_world()) == MapSet.new()
     end
@@ -74,63 +65,17 @@ defmodule Spearmint.QueryTest do
     test "returns an empty domain for an empty world" do
       world = struct!(Target, %{Position => %{}, Velocity => %{}, Frozen => %{}})
 
-      {_components, filter} = single_query(quote(do: exclude(Frozen)))
+      {_components, filter} = query(exclude: Frozen)
 
       assert Query.execute(filter, world) == MapSet.new()
     end
   end
 
   describe "macro expansion" do
-    test "query rejects an empty block at compile time" do
-      expression =
-        quote do
-          query do
-          end
-        end
-
-      assert_raise ArgumentError, fn -> Macro.expand(expression, __ENV__) end
-    end
-
-    test "query rejects an unsupported clause at compile time" do
-      assert_raise ArgumentError, fn ->
-        expand_query(quote(do: includes(Position)))
-      end
-    end
-
-    for literal <- [42, "Position", :position] do
-      test "query rejects the bare literal #{inspect(literal)} at compile time" do
-        assert_raise ArgumentError, fn -> expand_query(unquote(literal)) end
-      end
-    end
-
-    for name <- [:include, :exclude, :anyway],
-        args <- [[], [Position, Velocity]] do
-      test "query rejects #{name}/#{length(args)} at compile time" do
-        assert_raise ArgumentError, fn ->
-          expand_query({unquote(name), [], unquote(args)})
-        end
-      end
-    end
-
-    for {name, clause} <- [
-          include: quote(do: include(Position)),
-          exclude: quote(do: exclude(Position)),
-          anyway: quote(do: anyway(Position))
-        ] do
-      test "query accepts a single #{name} clause" do
-        assert {[Position], function_ast} = expand_query(unquote(Macro.escape(clause)))
-        {filter, _bindings} = Code.eval_quoted(function_ast, [], __ENV__)
-        assert is_function(filter, 1)
-      end
-    end
-
     test "a query exposes independently evaluable component and function expressions" do
       expression =
         quote do
-          query do
-            include(Position)
-            exclude(Frozen)
-          end
+          query(include: Position, exclude: Frozen)
         end
 
       assert {components_ast, function_ast} = Macro.expand(expression, __ENV__)
@@ -148,12 +93,15 @@ defmodule Spearmint.QueryTest do
       %{initial: initial_result(populated_world())}
     end
 
+    test "repeated exclusions remove entities with either component", %{initial: initial} do
+      {components, filter} = query(exclude: Position, exclude: Velocity)
+
+      assert components == [Position, Velocity]
+      assert filter.(initial) == %{initial | domain: MapSet.new()}
+    end
+
     test "optional components preserve the incoming result", %{initial: initial} do
-      {components, filter} =
-        query do
-          anyway(Position)
-          anyway(Velocity)
-        end
+      {components, filter} = query(anyway: Position, anyway: Velocity)
 
       assert components == [Position, Velocity]
       assert filter.(initial) == initial
@@ -162,55 +110,36 @@ defmodule Spearmint.QueryTest do
     test "a required component filter applies to the incoming domain" do
       initial = %{initial_result(populated_world()) | domain: MapSet.new(["still", "wind"])}
 
-      {components, filter} = single_query(quote(do: include(Position)))
+      {components, filter} = query(include: Position)
 
       assert components == [Position]
       assert filter.(initial) == %{initial | domain: MapSet.new(["still"])}
     end
 
-    test "tracks components in first-seen order and applies every filter" do
-      initial = initial_result(populated_world())
-
-      {components, filter} =
-        query do
-          include(Position)
-          anyway(Frozen)
-          anyway(Velocity)
-          exclude(Frozen)
-        end
+    test "lists included, excluded and optional components in that order", %{initial: initial} do
+      {components, filter} = query(anyway: Velocity, exclude: Frozen, include: Position)
 
       assert components == [Position, Frozen, Velocity]
       assert filter.(initial) == %{initial | domain: MapSet.new(["moving", "still"])}
     end
 
-    test "tracks all referenced components, including exclusions" do
-      {components, filter} =
-        query do
-          include(Position)
-          exclude(Frozen)
-          anyway(Velocity)
-        end
+    test "deduplicates components across options without dropping the exclusion", %{
+      initial: initial
+    } do
+      {components, filter} = query(include: Position, anyway: Frozen, exclude: Frozen)
 
-      assert components == [Position, Frozen, Velocity]
-      assert is_function(filter, 1)
+      assert filter.(initial) == %{initial | domain: MapSet.new(["moving", "still"])}
+      assert components == [Position, Frozen]
     end
 
-    test "deduplicates repeated components in the query" do
-      {components, _filter} =
-        query do
-          anyway(Frozen)
-          anyway(Frozen)
-        end
+    test "deduplicates repeated values of the same option" do
+      {components, _filter} = query(anyway: Frozen, anyway: Frozen)
 
       assert components == [Frozen]
     end
 
     test "including and excluding the same component leaves no matches", %{initial: initial} do
-      {_components, filter} =
-        query do
-          include(Position)
-          exclude(Position)
-        end
+      {_components, filter} = query(include: Position, exclude: Position)
 
       assert filter.(initial) == %{initial | domain: MapSet.new()}
     end
@@ -218,88 +147,82 @@ defmodule Spearmint.QueryTest do
     test "optional components do not restrict matches from include and exclude", %{
       initial: initial
     } do
-      {_components, filter} =
-        query do
-          include(Position)
-          anyway(Velocity)
-          exclude(Frozen)
-        end
+      {_components, filter} = query(include: Position, anyway: Velocity, exclude: Frozen)
 
       assert filter.(initial) == %{initial | domain: MapSet.new(["moving", "still"])}
     end
 
     test "required components intersect before frozen entities are removed", %{initial: initial} do
-      {_components, filter} =
-        query do
-          include(Position)
-          include(Velocity)
-          exclude(Frozen)
-        end
+      {_components, filter} = query(include: Position, include: Velocity, exclude: Frozen)
 
       assert filter.(initial) == %{initial | domain: MapSet.new(["moving"])}
     end
   end
 
-  defp expand_query(clause) do
+  defp expand_query(opts) do
     quote do
-      query do
-        unquote(clause)
-      end
+      query(unquote(opts))
     end
     |> Macro.expand(__ENV__)
   end
 
-  # Expand single clauses inside each test so a missing macro clause reports a test failure.
-  defp single_query(clause) do
-    {query, _bindings} = Code.eval_quoted(expand_query(clause), [], __ENV__)
-    query
+  describe "compile-time option validation" do
+    test "rejects a query with no options" do
+      assert_raise ArgumentError, ~r/Empty query is not allowed/, fn ->
+        expand_query([])
+      end
+    end
+
+    test "rejects a misspelled option" do
+      assert_raise ArgumentError, ~r/includes/, fn ->
+        expand_query(includes: Position)
+      end
+    end
+
+    test "rejects an unexpected option among valid options" do
+      assert_raise ArgumentError, ~r/optional/, fn ->
+        expand_query(include: Position, optional: Velocity, exclude: Frozen)
+      end
+    end
   end
 
   describe "compile-time component validation" do
     test "include rejects a nonexistent module" do
       assert_raise ArgumentError, ~r/MissingComponent/, fn ->
-        expand_query(quote(do: include(Spearmint.QueryTest.MissingComponent)))
+        expand_query(include: Spearmint.QueryTest.MissingComponent)
       end
     end
 
-    test "exclude rejects a module without a struct" do
-      assert_raise ArgumentError, ~r/Enum/, fn ->
-        expand_query(quote(do: exclude(Enum)))
+    for option <- [:include, :exclude, :anyway] do
+      test "#{option} rejects a module without a struct" do
+        assert_raise ArgumentError, ~r/Enum/, fn ->
+          expand_query([{unquote(option), Enum}])
+        end
       end
-    end
 
-    test "include rejects a runtime variable" do
-      assert_raise ArgumentError, ~r/component struct module.*runtime_component/, fn ->
-        expand_query(quote(do: include(runtime_component)))
+      test "#{option} rejects a runtime variable" do
+        assert_raise ArgumentError, ~r/component struct module.*runtime_component/, fn ->
+          expand_query([{unquote(option), quote(do: runtime_component)}])
+        end
       end
-    end
 
-    test "exclude rejects a non-module literal" do
-      assert_raise ArgumentError, ~r/component struct module.*42/, fn ->
-        expand_query(quote(do: exclude(42)))
+      test "#{option} validates every occurrence of a repeated option" do
+        option = unquote(option)
+
+        assert_raise ArgumentError, ~r/component struct module.*42/, fn ->
+          expand_query([{option, Position}, {option, 42}])
+        end
       end
-    end
 
-    test "anyway rejects a runtime variable" do
-      assert_raise ArgumentError, ~r/component struct module.*runtime_component/, fn ->
-        expand_query(quote(do: anyway(runtime_component)))
-      end
-    end
-
-    test "anyway rejects a non-module literal" do
-      assert_raise ArgumentError, ~r/component struct module.*42/, fn ->
-        expand_query(quote(do: anyway(42)))
-      end
-    end
-
-    test "anyway rejects a module without a struct" do
-      assert_raise ArgumentError, ~r/Enum/, fn ->
-        expand_query(quote(do: anyway(Enum)))
+      test "#{option} expects one component per option" do
+        assert_raise ArgumentError, ~r/component struct module/, fn ->
+          expand_query([{unquote(option), [Position, Velocity]}])
+        end
       end
     end
   end
 
-  describe "single-clause queries" do
+  describe "single-option queries" do
     setup do
       target = populated_world()
 
@@ -315,13 +238,13 @@ defmodule Spearmint.QueryTest do
       initial =
         initial_result(struct!(Target, %{Position => %{}, Velocity => %{}, Frozen => %{}}))
 
-      {_components, filter} = single_query(quote(do: include(Position)))
+      {_components, filter} = query(include: Position)
 
       assert filter.(initial) == initial
     end
 
     test "include keeps only matching entities already in the domain", %{previous: previous} do
-      {components, filter} = single_query(quote(do: include(Velocity)))
+      {components, filter} = query(include: Velocity)
 
       assert components == [Velocity]
 
@@ -332,7 +255,7 @@ defmodule Spearmint.QueryTest do
     end
 
     test "exclude removes matching entities from the domain", %{previous: previous} do
-      {components, filter} = single_query(quote(do: exclude(Frozen)))
+      {components, filter} = query(exclude: Frozen)
 
       assert components == [Frozen]
       assert filter.(previous) == %{previous | domain: MapSet.new(["moving", "still"])}
@@ -341,7 +264,7 @@ defmodule Spearmint.QueryTest do
     test "anyway stores the component on the query and preserves the result", %{
       previous: previous
     } do
-      {components, filter} = single_query(quote(do: anyway(Velocity)))
+      {components, filter} = query(anyway: Velocity)
 
       assert components == [Velocity]
       assert filter.(previous) == previous
@@ -350,7 +273,7 @@ defmodule Spearmint.QueryTest do
     test "anyway preserves an empty domain", %{previous: previous} do
       empty = %{previous | domain: MapSet.new()}
 
-      {_components, filter} = single_query(quote(do: anyway(Frozen)))
+      {_components, filter} = query(anyway: Frozen)
 
       assert filter.(empty) == empty
     end

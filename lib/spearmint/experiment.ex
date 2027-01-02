@@ -21,15 +21,15 @@ defmodule Spearmint.Experiment.System.Collision.TickHandler do
   use Spearmint.EventHandler,
     event: Spearmint.Event.Tick,
     query_vector: [
-      query do
-        include(Component.Position)
-        include(Component.Velocity)
-        anyway(Component.Frozen)
-      end,
-      query do
-        include(Component.Position)
-        exclude(Component.Velocity)
-      end
+      query(
+        include: Component.Position,
+        include: Component.Velocity,
+        anyway: Component.Frozen
+      ),
+      query(
+        include: Component.Position,
+        exclude: Component.Velocity
+      )
     ],
     handler_function: fn [mover_entity, stationary_entity],
                          %{Component.Position => positions, Component.Velocity => velocities} ->

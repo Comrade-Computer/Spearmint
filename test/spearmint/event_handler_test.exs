@@ -8,23 +8,13 @@ defmodule Spearmint.EventHandlerTest.Vectors do
 
   defmacro frozen do
     quote do
-      [
-        query do
-          include(Frozen)
-        end
-      ]
+      [query(include: Frozen)]
     end
   end
 
   defmacro movable do
     quote do
-      [
-        query do
-          include(Position)
-          exclude(Frozen)
-          anyway(Velocity)
-        end
-      ]
+      [query(include: Position, exclude: Frozen, anyway: Velocity)]
     end
   end
 end
@@ -101,13 +91,8 @@ defmodule Spearmint.EventHandlerTest do
     use Spearmint.EventHandler,
       event: Reset,
       query_vector: [
-        query do
-          include(Position)
-        end,
-        query do
-          include(Position)
-          include(Frozen)
-        end
+        query(include: Position),
+        query(include: Position, include: Frozen)
       ],
       emits: [Pair],
       handler_function: fn ids, projected ->
@@ -267,11 +252,7 @@ defmodule Spearmint.EventHandlerTest do
     defmodule Default do
       use Spearmint.EventHandler,
         event: Tick,
-        query_vector: [
-          query do
-            include(Position)
-          end
-        ]
+        query_vector: [query(include: Position)]
     end
 
     assert Default.handle_event(%Tick{}, world) == {[], []}

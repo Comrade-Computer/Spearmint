@@ -32,12 +32,7 @@ defmodule Spearmint.SimulationTest do
   defmodule PrepareTickHandler do
     use Spearmint.EventHandler,
       event: Tick,
-      query_vector: [
-        query do
-          include(Pending)
-          anyway(Ready)
-        end
-      ],
+      query_vector: [query(include: Pending, anyway: Ready)],
       emits: [Prepared],
       handler_function: fn [id], _world ->
         {[
@@ -64,12 +59,7 @@ defmodule Spearmint.SimulationTest do
   defmodule FinishTickHandler do
     use Spearmint.EventHandler,
       event: Tick,
-      query_vector: [
-        query do
-          include(Ready)
-          anyway(Done)
-        end
-      ],
+      query_vector: [query(include: Ready, anyway: Done)],
       emits: [Finished],
       handler_function: fn [id], _world ->
         {[
@@ -93,11 +83,7 @@ defmodule Spearmint.SimulationTest do
   defmodule ClearResetHandler do
     use Spearmint.EventHandler,
       event: Reset,
-      query_vector: [
-        query do
-          include(Done)
-        end
-      ],
+      query_vector: [query(include: Done)],
       handler_function: fn [id], _world ->
         {[
            mutation do
@@ -115,11 +101,7 @@ defmodule Spearmint.SimulationTest do
   defmodule ResetAfterPreparation do
     use Spearmint.EventHandler,
       event: Prepared,
-      query_vector: [
-        query do
-          include(Done)
-        end
-      ],
+      query_vector: [query(include: Done)],
       emits: [Reset],
       handler_function: fn [_id], _world -> {[], [%Reset{}]} end
   end
